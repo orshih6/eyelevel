@@ -20,6 +20,15 @@ It's meant to break the habit of working with your head crooked.
   angle.
 - The camera stops while paused, while the screen is locked and while the Mac sleeps.
 
+## 3D head
+
+- **Menu bar:** a small real 3D head (SceneKit, rendered offscreen) moves live with you,
+  like your reflection, and turns orange during a warning. At 22 px small angles are hard to
+  see, so the little head moves twice as far as your real head. The numbers next to it are real.
+  It's redrawn only when it moves half a degree or more.
+- **Top of the menu:** a bigger live 3D head with shoulders, at real angles. Behind it is a
+  green "straight" head, so a green edge shows where straight would be.
+
 ## Progress
 
 - **Menu:** today's score, for example "Today: 82% straight · 14 warnings", and your most

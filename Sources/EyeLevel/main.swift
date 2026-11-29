@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todayItem = NSMenuItem(title: "Today: —", action: nil, keyEquivalent: "")
     private let mostlyItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var lastSample: Date?
+    private let menuBarHead = MenuBarHead()
+    private let headView = MenuHeadView()
     private var wasWarning = false
     private var statusItem: NSStatusItem!
     private let tiltStateItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
@@ -268,6 +270,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         tiltStateItem.isEnabled = false
         turnStateItem.isEnabled = false
+        let headItem = NSMenuItem()
+        headItem.view = headView
+        menu.addItem(headItem)
         menu.addItem(tiltStateItem)
         menu.addItem(turnStateItem)
         menu.addItem(.separator())
@@ -351,8 +356,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 line2 = abs(n) < 1 ? "Turn: straight" : "Turn: \(turnSide(n)) \(String(format: "%.1f", abs(n)))°"
             }
             barText = " tilt " + short(t, tiltSide) + "  turn " + (turnReading?.relative.map { short($0, turnSide) } ?? "–")
+            // Signed in the user's terms: right is positive.
+            let tiltRight = tiltSide(t) == "right" ? abs(t) : -abs(t)
+            let turnRight = turnReading?.relative.map { turnSide($0) == "right" ? abs($0) : -abs($0) } ?? 0
+            headView.set(tilt: tiltRight, turn: turnRight, warning: warning)
+            if let menuBarHead, let button = statusItem.button {
+                let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                button.image = menuBarHead.image(tilt: tiltRight, turn: turnRight, warning: warning, dark: dark)
+                symbol = ""
+            }
         }
-        statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
+        if !symbol.isEmpty {
+            statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
+        }
         statusItem.button?.imagePosition = .imageLeft
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         statusItem.button?.title = defaults.bool(forKey: Key.showAngles) ? barText : ""
