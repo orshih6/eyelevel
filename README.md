@@ -69,3 +69,7 @@ wrong side), Open at login.
 
 Code: `Sources/EyeLevelCore/Tilt.swift` holds the angle, smoothing and warning rules (with tests),
 `Camera.swift` does capture and Vision, `Banner.swift` is the overlay, and `main.swift` has the menu and settings.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
