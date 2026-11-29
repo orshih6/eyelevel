@@ -113,3 +113,26 @@ public func calibrationBaseline(_ samples: [Double], minimum: Int = 5) -> Double
     let mid = sorted.count / 2
     return sorted.count % 2 == 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
 }
+
+/// How far the nose sits beside the midpoint of the eyes, measured along the eye
+/// line (so leaning the head does not change it), as a fraction of the eye distance.
+/// It is about `noseDepth * sin(turn)`; `noseDepth` is how far in front of the eyes
+/// Vision's nose region sits, as a share of the eye distance (about a quarter on an
+/// adult face), so the degrees are approximate.
+/// Positive: the nose points towards larger x in the image (the person's left in an
+/// unmirrored camera frame). Points use any consistent origin.
+public func noseTurnDegrees(eyeA: CGPoint, eyeB: CGPoint, nose: CGPoint,
+                            noseDepth: Double = 0.25, minSeparation: CGFloat = 8) -> Double? {
+    let (first, second) = eyeA.x <= eyeB.x ? (eyeA, eyeB) : (eyeB, eyeA)
+    let ex = Double(second.x - first.x), ey = Double(second.y - first.y)
+    let distance = hypot(ex, ey)
+    guard Double(second.x - first.x) >= Double(minSeparation), distance > 0 else { return nil }
+    let midX = Double(first.x + second.x) / 2, midY = Double(first.y + second.y) / 2
+    // Projection of (nose - mid) on the unit eye-line direction.
+    let along = ((Double(nose.x) - midX) * ex + (Double(nose.y) - midY) * ey) / distance
+    let ratio = along / distance / noseDepth
+    guard abs(ratio) <= 1 else { return nil }
+    let degrees = asin(ratio) * 180 / .pi
+    guard abs(degrees) <= 45 else { return nil }
+    return degrees
+}

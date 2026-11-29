@@ -70,3 +70,32 @@ final class TiltTests: XCTestCase {
         XCTAssertEqual(calibrationBaseline([1, 2, 3, 4, 5, 6])!, 3.5)
     }
 }
+
+final class TurnTests: XCTestCase {
+    func testCenteredNoseIsZero() {
+        XCTAssertEqual(noseTurnDegrees(eyeA: CGPoint(x: 100, y: 200), eyeB: CGPoint(x: 160, y: 200),
+                                       nose: CGPoint(x: 130, y: 170))!, 0, accuracy: 1e-9)
+    }
+
+    func testNoseToLargerXIsPositive() {
+        // 60 px eyes, depth 0.25 → 15 px * sin(turn); 15 * sin(30°) = 7.5 px.
+        let d = noseTurnDegrees(eyeA: CGPoint(x: 100, y: 200), eyeB: CGPoint(x: 160, y: 200),
+                                nose: CGPoint(x: 137.5, y: 170))!
+        XCTAssertEqual(d, 30, accuracy: 1e-6)
+        XCTAssertEqual(noseTurnDegrees(eyeA: CGPoint(x: 160, y: 200), eyeB: CGPoint(x: 100, y: 200),
+                                       nose: CGPoint(x: 122.5, y: 170))!, -30, accuracy: 1e-6)
+    }
+
+    func testLeaningAloneIsNotATurn() {
+        // Face rolled 20°, nose straight below the eye midpoint in the face's own frame.
+        let r = 20 * Double.pi / 180
+        func rot(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * cos(r) - y * sin(r), y: x * sin(r) + y * cos(r)) }
+        let d = noseTurnDegrees(eyeA: rot(-30, 0), eyeB: rot(30, 0), nose: rot(0, -30))!
+        XCTAssertEqual(d, 0, accuracy: 1e-9)
+    }
+
+    func testImpossibleOffsetIsNil() {
+        XCTAssertNil(noseTurnDegrees(eyeA: CGPoint(x: 100, y: 200), eyeB: CGPoint(x: 160, y: 200),
+                                     nose: CGPoint(x: 170, y: 170)))
+    }
+}

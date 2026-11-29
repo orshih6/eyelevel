@@ -2,12 +2,19 @@ import AVFoundation
 import Vision
 import EyeLevelCore
 
-/// Reads the built-in camera a few times a second and reports the eye-line angle
-/// (nil when no usable face). Frames are analysed in memory and dropped; nothing
+struct FaceAngles {
+    /// Lean towards a shoulder (eye line), degrees.
+    var tilt: Double?
+    /// Turn to the side (nose beside the eye midpoint), degrees, approximate.
+    var turn: Double?
+}
+
+/// Reads the built-in camera a few times a second and reports the head's angles
+/// (nil fields when no usable face). Frames are analysed in memory and dropped; nothing
 /// is saved or sent anywhere.
 final class EyeCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     /// Called on a background queue.
-    var onAngle: ((Double?) -> Void)?
+    var onAngles: ((FaceAngles) -> Void)?
 
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "eyelevel.camera")
@@ -77,21 +84,22 @@ final class EyeCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard now.timeIntervalSince(lastAnalysis) >= 1 / analysesPerSecond else { return }
         lastAnalysis = now
         guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        onAngle?(Self.eyeAngle(in: pixels))
+        onAngles?(Self.angles(in: pixels))
     }
 
-    private static func eyeAngle(in pixels: CVPixelBuffer) -> Double? {
+    private static func angles(in pixels: CVPixelBuffer) -> FaceAngles {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         guard (try? handler.perform([request])) != nil,
               // The biggest face is the person at the laptop.
               let face = request.results?.max(by: { area($0) < area($1) }),
-              let landmarks = face.landmarks else { return nil }
+              let landmarks = face.landmarks else { return FaceAngles() }
 
         let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         guard let a = center(landmarks.leftPupil, landmarks.leftEye, size),
-              let b = center(landmarks.rightPupil, landmarks.rightEye, size) else { return nil }
-        return eyeLineDegrees(a, b)
+              let b = center(landmarks.rightPupil, landmarks.rightEye, size) else { return FaceAngles() }
+        let turn = center(nil, landmarks.nose, size).flatMap { noseTurnDegrees(eyeA: a, eyeB: b, nose: $0) }
+        return FaceAngles(tilt: eyeLineDegrees(a, b), turn: turn)
     }
 
     private static func area(_ f: VNFaceObservation) -> CGFloat { f.boundingBox.width * f.boundingBox.height }

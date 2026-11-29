@@ -1,17 +1,23 @@
 # EyeLevel
 
-A macOS menu-bar app that watches whether your eyes are level and shows a small
-silent banner above every app when your head stays tilted. It's meant to break the
-habit of working with your head tilted.
+A macOS menu-bar app that checks whether your head is straight and shows a small silent
+banner above every app when it stays off. It catches two things: **tilt**, a lean toward a
+shoulder, and **turn**, the head pointing to one side while your eyes still look at the screen.
+It's meant to break the habit of working with your head crooked.
 
-- The built-in camera is read about 4 times a second. Apple's Vision framework finds both
-  eyes, and the app measures the angle of the line between them. Frames stay in memory
-  and are never saved or sent anywhere.
-- **Calibrate** once while sitting straight (this runs on its own at first launch). After
-  that only the tilt away from that position counts, so a slightly crooked camera or
-  uneven eyes don't trigger warnings.
-- The warning appears after the tilt lasts the set delay (3 s by default) at more than
-  the set angle (6° by default). It clears once you're back within 1.5° under that angle.
+- The built-in camera is read about 4 times a second. Apple's Vision framework finds the
+  eyes and the nose. Frames stay in memory and are never saved or sent anywhere.
+- **Tilt** is the angle of the line between the eyes.
+- **Turn** is how far the nose sits beside the midpoint of the eyes, measured along the eye
+  line so leaning doesn't change it, and converted to approximate degrees. Vision's own yaw
+  angle isn't used: at small angles it's mostly noise, and it didn't change sign when the
+  image was mirrored.
+- **No calibration needed.** Straight is the real straight: eyes level, nose pointing at the
+  camera. It doesn't learn from how you usually sit, because that would learn the habit.
+  If the laptop sits off to your side, use "Straight means → Use my position as straight…".
+- A warning appears after the problem lasts the set delay (3 s by default) at more than the
+  set angle (tilt 6°, turn 5° by default). It clears once you're back within 1.5° under that
+  angle.
 - The camera stops while paused, while the screen is locked and while the Mac sleeps.
 
 ## Build
@@ -24,7 +30,7 @@ swift test            # tilt logic tests
 
 The app is ad-hoc signed, so macOS may ask for camera access again after a rebuild.
 
-Menu: Pause, Recalibrate, warning angle, delay, "Swap left / right" (if the banner says the
+Menu: live tilt and turn, Pause, Straight means (real straight or your own position), tilt and turn angles, delay, "Swap left / right" (if the banner says the
 wrong side), Open at login.
 
 Code: `Sources/EyeLevelCore/Tilt.swift` holds the angle, smoothing and warning rules (with tests),

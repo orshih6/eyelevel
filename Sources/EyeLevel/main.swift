@@ -3,29 +3,40 @@ import ServiceManagement
 import EyeLevelCore
 
 private enum Key {
-    static let baseline = "baseline"
-    static let threshold = "threshold"
+    static let tiltBaseline = "tiltBaseline"
+    static let turnBaseline = "turnBaseline"
+    static let tiltThreshold = "threshold"
+    static let turnThreshold = "turnThreshold"
     static let delay = "delay"
     static let flip = "flipDirection"
     static let paused = "paused"
+    static let legacyBaseline = "baseline"
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let camera = EyeCamera()
     private let banner = Banner()
-    private let tracker = TiltTracker()
+    /// Lean towards a shoulder.
+    private let tilt = TiltTracker()
+    /// Head turned to the side.
+    private let turn = TiltTracker()
     private var statusItem: NSStatusItem!
-    private let stateItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let tiltStateItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let turnStateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "p")
+    private let realStraightItem = NSMenuItem(title: "Use real straight", action: #selector(useRealStraight), keyEquivalent: "")
+    private let calibrateItem = NSMenuItem(title: "Use my position as straight…", action: #selector(calibrate), keyEquivalent: "")
     private let flipItem = NSMenuItem(title: "Swap left / right", action: #selector(toggleFlip), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at login", action: #selector(toggleLogin), keyEquivalent: "")
-    private let thresholdMenu = NSMenu()
+    private let tiltMenu = NSMenu()
+    private let turnMenu = NSMenu()
     private let delayMenu = NSMenu()
 
     private var hasAccess = false
     private var suspended = false          // screen locked or asleep
-    private var calibrationSamples: [Double]?
+    private var calibration: (tilt: [Double], turn: [Double])?
+    private var noticeShowing = false
     private var noticeTimer: Timer?
 
     private var paused: Bool {
@@ -33,15 +44,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { defaults.set(newValue, forKey: Key.paused) }
     }
 
+    private var calibrated: Bool {
+        defaults.object(forKey: Key.tiltBaseline) != nil || defaults.object(forKey: Key.turnBaseline) != nil
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: [Key.threshold: 6.0, Key.delay: 3.0])
-        tracker.config.threshold = defaults.double(forKey: Key.threshold)
-        tracker.config.delay = defaults.double(forKey: Key.delay)
-        tracker.baseline = defaults.double(forKey: Key.baseline)
+        // Version 0.1 calibrated tilt automatically; now "straight" is the real
+        // straight unless the user chooses their own position.
+        defaults.removeObject(forKey: Key.legacyBaseline)
+        defaults.register(defaults: [Key.tiltThreshold: 6.0, Key.turnThreshold: 5.0, Key.delay: 3.0])
+        tilt.config.threshold = defaults.double(forKey: Key.tiltThreshold)
+        turn.config.threshold = defaults.double(forKey: Key.turnThreshold)
+        tilt.config.delay = defaults.double(forKey: Key.delay)
+        turn.config.delay = tilt.config.delay
+        tilt.baseline = defaults.double(forKey: Key.tiltBaseline)
+        turn.baseline = defaults.double(forKey: Key.turnBaseline)
 
         buildMenu()
         watchScreenLock()
-        camera.onAngle = { [weak self] angle in DispatchQueue.main.async { self?.handle(angle) } }
+        camera.onAngles = { [weak self] angles in DispatchQueue.main.async { self?.handle(angles) } }
 
         EyeCamera.requestAccess { [weak self] ok in
             guard let self else { return }
@@ -50,77 +71,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !ok {
                 notice("Camera access is off: System Settings → Privacy → Camera", symbol: "video.slash",
                        tint: .systemRed, seconds: 8)
-            } else if defaults.object(forKey: Key.baseline) == nil && !paused {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.calibrate() }
             }
-            refreshUI(nil)
+            refreshUI(nil, nil)
         }
     }
 
     // MARK: Readings
 
-    private func handle(_ angle: Double?) {
+    private func handle(_ angles: FaceAngles) {
         guard !paused, !suspended else { return }
-        if calibrationSamples != nil {
-            if let angle { calibrationSamples!.append(angle) }
+        if calibration != nil {
+            if let t = angles.tilt { calibration!.tilt.append(t) }
+            if let t = angles.turn { calibration!.turn.append(t) }
             return
         }
-        let reading = tracker.update(rawAngle: angle, at: Date())
-        if reading.warning, let rel = reading.relative {
-            banner.show("Head tilted \(direction(rel)) \(Int(abs(rel).rounded()))° — straighten up",
+        let now = Date()
+        let tiltReading = tilt.update(rawAngle: angles.tilt, at: now)
+        let turnReading = turn.update(rawAngle: angles.turn, at: now)
+
+        var problems: [String] = []
+        if tiltReading.warning, let rel = tiltReading.relative {
+            problems.append("tilted \(tiltSide(rel)) \(Int(abs(rel).rounded()))°")
+        }
+        if turnReading.warning, let rel = turnReading.relative {
+            problems.append("turned \(turnSide(rel)) \(Int(abs(rel).rounded()))°")
+        }
+        if !problems.isEmpty {
+            let fix = turnReading.warning && !tiltReading.warning ? "face the screen" : "straighten up"
+            banner.show("Head " + problems.joined(separator: " and ") + " — " + fix,
                         symbol: "exclamationmark.triangle.fill")
-        } else if noticeTimer == nil {
+        } else if !noticeShowing {
             banner.hide()
         }
-        refreshUI(reading)
+        refreshUI(tiltReading, turnReading)
     }
 
-    private func direction(_ rel: Double) -> String {
-        // Unmirrored camera frame: positive means the person's right eye is lower.
-        let right = rel > 0
-        return (right != defaults.bool(forKey: Key.flip)) ? "right" : "left"
-    }
+    private var flipped: Bool { defaults.bool(forKey: Key.flip) }
 
-    // MARK: Calibration
+    /// Unmirrored camera frame: positive tilt means the person's right eye is lower.
+    private func tiltSide(_ rel: Double) -> String { (rel > 0) != flipped ? "right" : "left" }
+
+    /// Unmirrored camera frame: positive turn means the nose points to the person's left.
+    private func turnSide(_ rel: Double) -> String { (rel > 0) != flipped ? "left" : "right" }
+
+    // MARK: Straight position
+
+    @objc private func useRealStraight() {
+        defaults.removeObject(forKey: Key.tiltBaseline)
+        defaults.removeObject(forKey: Key.turnBaseline)
+        tilt.baseline = 0
+        turn.baseline = 0
+        tilt.reset()
+        turn.reset()
+        notice("Using real straight: eyes level, facing the screen", symbol: "checkmark.circle.fill",
+               tint: .systemGreen, seconds: 2.5)
+    }
 
     @objc private func calibrate() {
         guard hasAccess else { return }
         if paused { paused = false; refreshCamera() }
-        tracker.reset()
-        calibrationSamples = []
-        notice("Sit straight and look at the screen…", symbol: "scope", tint: .systemBlue, seconds: nil)
-        refreshUI(nil)
+        tilt.reset()
+        turn.reset()
+        calibration = ([], [])
+        notice("Sit straight and face the screen…", symbol: "scope", tint: .systemBlue, seconds: nil)
+        refreshUI(nil, nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in self?.finishCalibration() }
     }
 
     private func finishCalibration() {
-        guard let samples = calibrationSamples else { return }
-        calibrationSamples = nil
+        guard let samples = calibration else { return }
+        calibration = nil
         // Drop the first readings while the person settles.
-        if let baseline = calibrationBaseline(Array(samples.dropFirst(samples.count / 4))) {
-            tracker.baseline = baseline
-            defaults.set(baseline, forKey: Key.baseline)
-            notice("Calibrated — this is your straight position", symbol: "checkmark.circle.fill",
+        func settled(_ xs: [Double]) -> Double? { calibrationBaseline(Array(xs.dropFirst(xs.count / 4))) }
+        if let t = settled(samples.tilt), let n = settled(samples.turn) {
+            tilt.baseline = t
+            turn.baseline = n
+            defaults.set(t, forKey: Key.tiltBaseline)
+            defaults.set(n, forKey: Key.turnBaseline)
+            notice("Saved — this is your straight position", symbol: "checkmark.circle.fill",
                    tint: .systemGreen, seconds: 2)
         } else {
-            notice("Couldn't see your face — try Recalibrate from the menu", symbol: "face.dashed",
-                   tint: .systemRed, seconds: 5)
+            notice("Couldn't see your face — try again", symbol: "face.dashed", tint: .systemRed, seconds: 5)
         }
-        refreshUI(nil)
+        refreshUI(nil, nil)
     }
 
     private func notice(_ text: String, symbol: String, tint: NSColor, seconds: TimeInterval?) {
         noticeTimer?.invalidate()
         noticeTimer = nil
+        noticeShowing = true
         banner.show(text, symbol: symbol, tint: tint)
-        guard let seconds else {
-            noticeTimer = Timer(timeInterval: 3600, repeats: false) { _ in }  // held until replaced
-            return
-        }
+        guard let seconds else { return }   // stays until the next notice
         noticeTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-            self?.noticeTimer = nil
-            self?.banner.hide()
+            self?.clearNotice()
         }
+    }
+
+    private func clearNotice() {
+        noticeTimer?.invalidate()
+        noticeTimer = nil
+        noticeShowing = false
+        banner.hide()
     }
 
     // MARK: Camera on/off
@@ -130,8 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             camera.start()
         } else {
             camera.stop()
-            tracker.reset()
-            if noticeTimer == nil { banner.hide() }
+            tilt.reset()
+            turn.reset()
+            if !noticeShowing { banner.hide() }
         }
     }
 
@@ -156,44 +208,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard suspended != value else { return }
         suspended = value
         refreshCamera()
-        refreshUI(nil)
+        refreshUI(nil, nil)
     }
 
     // MARK: Menu
+
+    private func choices(_ menu: NSMenu, _ values: [Double], _ label: (Double) -> String, _ action: Selector) {
+        for v in values {
+            let item = NSMenuItem(title: label(v), action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = v
+            menu.addItem(item)
+        }
+    }
+
+    private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.delegate = self
-        stateItem.isEnabled = false
-        menu.addItem(stateItem)
+        tiltStateItem.isEnabled = false
+        turnStateItem.isEnabled = false
+        menu.addItem(tiltStateItem)
+        menu.addItem(turnStateItem)
         menu.addItem(.separator())
         pauseItem.target = self
         menu.addItem(pauseItem)
-        let cal = NSMenuItem(title: "Recalibrate (sit straight)", action: #selector(calibrate), keyEquivalent: "r")
-        cal.target = self
-        menu.addItem(cal)
         menu.addItem(.separator())
 
-        for degrees in [4.0, 6.0, 8.0, 10.0] {
-            let item = NSMenuItem(title: "\(Int(degrees))°", action: #selector(pickThreshold(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = degrees
-            thresholdMenu.addItem(item)
-        }
-        let thresholdItem = NSMenuItem(title: "Warn when tilted more than", action: nil, keyEquivalent: "")
-        thresholdItem.submenu = thresholdMenu
-        menu.addItem(thresholdItem)
+        let straightMenu = NSMenu()
+        realStraightItem.target = self
+        calibrateItem.target = self
+        straightMenu.addItem(realStraightItem)
+        straightMenu.addItem(calibrateItem)
+        menu.addItem(submenu("Straight means", straightMenu))
 
-        for seconds in [1.0, 3.0, 5.0, 10.0] {
-            let item = NSMenuItem(title: "\(Int(seconds)) s", action: #selector(pickDelay(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = seconds
-            delayMenu.addItem(item)
-        }
-        let delayItem = NSMenuItem(title: "Warn after", action: nil, keyEquivalent: "")
-        delayItem.submenu = delayMenu
-        menu.addItem(delayItem)
+        choices(tiltMenu, [4, 6, 8, 10], { "\(Int($0))°" }, #selector(pickTilt(_:)))
+        menu.addItem(submenu("Warn when tilted more than", tiltMenu))
+        choices(turnMenu, [4, 5, 7, 10], { "\(Int($0))°" }, #selector(pickTurn(_:)))
+        menu.addItem(submenu("Warn when turned more than", turnMenu))
+        choices(delayMenu, [1, 3, 5, 10], { "\(Int($0)) s" }, #selector(pickDelay(_:)))
+        menu.addItem(submenu("Warn after", delayMenu))
 
         flipItem.target = self
         menu.addItem(flipItem)
@@ -202,58 +262,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit EyeLevel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
-        refreshUI(nil)
+        refreshUI(nil, nil)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         pauseItem.title = paused ? "Resume" : "Pause"
-        flipItem.state = defaults.bool(forKey: Key.flip) ? .on : .off
+        realStraightItem.state = calibrated ? .off : .on
+        calibrateItem.state = calibrated ? .on : .off
+        flipItem.state = flipped ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        for item in thresholdMenu.items { item.state = (item.representedObject as? Double) == tracker.config.threshold ? .on : .off }
-        for item in delayMenu.items { item.state = (item.representedObject as? Double) == tracker.config.delay ? .on : .off }
+        func mark(_ m: NSMenu, _ v: Double) { for i in m.items { i.state = (i.representedObject as? Double) == v ? .on : .off } }
+        mark(tiltMenu, tilt.config.threshold)
+        mark(turnMenu, turn.config.threshold)
+        mark(delayMenu, tilt.config.delay)
     }
 
-    private func refreshUI(_ reading: TiltReading?) {
-        let symbol: String
-        let text: String
+    private func refreshUI(_ tiltReading: TiltReading?, _ turnReading: TiltReading?) {
+        var symbol = "face.dashed"
+        var line1 = "No face in view"
+        var line2: String?
         if !hasAccess {
-            (symbol, text) = ("video.slash", "No camera access")
+            (symbol, line1) = ("video.slash", "No camera access")
         } else if paused {
-            (symbol, text) = ("pause.circle", "Paused")
+            (symbol, line1) = ("pause.circle", "Paused")
         } else if suspended {
-            (symbol, text) = ("moon.zzz", "Screen locked — camera off")
-        } else if calibrationSamples != nil {
-            (symbol, text) = ("scope", "Calibrating…")
-        } else if let reading, let rel = reading.relative {
-            symbol = reading.warning ? "exclamationmark.triangle.fill" : "face.smiling"
-            text = abs(rel) < 1 ? "Straight" : "Tilted \(direction(rel)) \(String(format: "%.1f", abs(rel)))°"
-        } else {
-            (symbol, text) = ("face.dashed", "No face in view")
+            (symbol, line1) = ("moon.zzz", "Screen locked — camera off")
+        } else if calibration != nil {
+            (symbol, line1) = ("scope", "Saving your straight position…")
+        } else if let t = tiltReading?.relative {
+            let warning = tiltReading!.warning || turnReading?.warning == true
+            symbol = warning ? "exclamationmark.triangle.fill" : "face.smiling"
+            line1 = abs(t) < 1 ? "Tilt: straight" : "Tilt: \(tiltSide(t)) \(String(format: "%.1f", abs(t)))°"
+            if let n = turnReading?.relative {
+                line2 = abs(n) < 1 ? "Turn: straight" : "Turn: \(turnSide(n)) \(String(format: "%.1f", abs(n)))°"
+            }
         }
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
-        stateItem.title = text
+        tiltStateItem.title = line1
+        turnStateItem.title = line2 ?? ""
+        turnStateItem.isHidden = line2 == nil
     }
 
     @objc private func togglePause() {
         paused.toggle()
-        if paused { calibrationSamples = nil; noticeTimer?.invalidate(); noticeTimer = nil }
+        if paused {
+            calibration = nil
+            clearNotice()
+        }
         refreshCamera()
-        refreshUI(nil)
+        refreshUI(nil, nil)
     }
 
     @objc private func toggleFlip() {
-        defaults.set(!defaults.bool(forKey: Key.flip), forKey: Key.flip)
+        defaults.set(!flipped, forKey: Key.flip)
     }
 
-    @objc private func pickThreshold(_ sender: NSMenuItem) {
+    @objc private func pickTilt(_ sender: NSMenuItem) {
         guard let v = sender.representedObject as? Double else { return }
-        tracker.config.threshold = v
-        defaults.set(v, forKey: Key.threshold)
+        tilt.config.threshold = v
+        defaults.set(v, forKey: Key.tiltThreshold)
+    }
+
+    @objc private func pickTurn(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? Double else { return }
+        turn.config.threshold = v
+        defaults.set(v, forKey: Key.turnThreshold)
     }
 
     @objc private func pickDelay(_ sender: NSMenuItem) {
         guard let v = sender.representedObject as? Double else { return }
-        tracker.config.delay = v
+        tilt.config.delay = v
+        turn.config.delay = v
         defaults.set(v, forKey: Key.delay)
     }
 
