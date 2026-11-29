@@ -3,13 +3,14 @@ import AppKit
 /// A small silent banner at the top of the screen, above every app (also
 /// full-screen ones). Clicks pass straight through it.
 final class Banner {
+    private static let height: CGFloat = 34
     private let panel: NSPanel
     private let label = NSTextField(labelWithString: "")
     private let icon = NSImageView()
     private(set) var isShown = false
 
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 52),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 240, height: Self.height),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -25,26 +26,26 @@ final class Banner {
         box.appearance = NSAppearance(named: .vibrantDark)
         box.state = .active
         box.wantsLayer = true
-        box.layer?.cornerRadius = 14
+        box.layer?.cornerRadius = 10
         box.layer?.masksToBounds = true
 
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.contentTintColor = .systemOrange
-        label.font = .systemFont(ofSize: 15, weight: .semibold)
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
         label.textColor = .white
 
         let stack = NSStackView(views: [icon, label])
         stack.orientation = .horizontal
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 18)
+        stack.spacing = 7
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 11, bottom: 0, right: 12)
         stack.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: box.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: box.trailingAnchor),
             stack.centerYAnchor.constraint(equalTo: box.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 24),
-            icon.heightAnchor.constraint(equalToConstant: 24),
+            icon.widthAnchor.constraint(equalToConstant: 15),
+            icon.heightAnchor.constraint(equalToConstant: 15),
         ])
         panel.contentView = box
     }
@@ -53,10 +54,10 @@ final class Banner {
         label.stringValue = text
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         icon.contentTintColor = tint
-        let width = ceil(label.intrinsicContentSize.width) + 16 + 24 + 10 + 18 + 4
+        let width = ceil(label.intrinsicContentSize.width) + 11 + 15 + 7 + 12 + 4
         let screen = screenUnderMouse()
         let frame = screen.visibleFrame
-        panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - 52 - 12, width: width, height: 52),
+        panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - Self.height - 8, width: width, height: Self.height),
                        display: true)
         panel.orderFrontRegardless()
         guard !isShown else { return }
