@@ -30,7 +30,7 @@ swift test            # tilt logic tests
 
 The app is ad-hoc signed, so macOS may ask for camera access again after a rebuild.
 
-Menu: live tilt and turn, Pause, Straight means (real straight or your own position), tilt and turn angles, delay, "Swap left / right" (if the banner says the
+The menu bar shows live tilt and turn next to the icon (e.g. `tilt R3°  turn L1°`; switch off with "Show angles in menu bar"). Menu: live tilt and turn, Pause, Straight means (real straight or your own position), tilt and turn angles, delay, "Swap left / right" (if the banner says the
 wrong side), Open at login.
 
 Code: `Sources/EyeLevelCore/Tilt.swift` holds the angle, smoothing and warning rules (with tests),

@@ -10,6 +10,7 @@ private enum Key {
     static let delay = "delay"
     static let flip = "flipDirection"
     static let paused = "paused"
+    static let showAngles = "showAngles"
     static let legacyBaseline = "baseline"
 }
 
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let realStraightItem = NSMenuItem(title: "Use real straight", action: #selector(useRealStraight), keyEquivalent: "")
     private let calibrateItem = NSMenuItem(title: "Use my position as straight…", action: #selector(calibrate), keyEquivalent: "")
     private let flipItem = NSMenuItem(title: "Swap left / right", action: #selector(toggleFlip), keyEquivalent: "")
+    private let showAnglesItem = NSMenuItem(title: "Show angles in menu bar", action: #selector(toggleShowAngles), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at login", action: #selector(toggleLogin), keyEquivalent: "")
     private let tiltMenu = NSMenu()
     private let turnMenu = NSMenu()
@@ -52,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Version 0.1 calibrated tilt automatically; now "straight" is the real
         // straight unless the user chooses their own position.
         defaults.removeObject(forKey: Key.legacyBaseline)
-        defaults.register(defaults: [Key.tiltThreshold: 6.0, Key.turnThreshold: 5.0, Key.delay: 3.0])
+        defaults.register(defaults: [Key.showAngles: true, Key.tiltThreshold: 6.0, Key.turnThreshold: 5.0, Key.delay: 3.0])
         tilt.config.threshold = defaults.double(forKey: Key.tiltThreshold)
         turn.config.threshold = defaults.double(forKey: Key.turnThreshold)
         tilt.config.delay = defaults.double(forKey: Key.delay)
@@ -259,6 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         flipItem.target = self
         menu.addItem(flipItem)
+        showAnglesItem.target = self
+        menu.addItem(showAnglesItem)
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -272,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         realStraightItem.state = calibrated ? .off : .on
         calibrateItem.state = calibrated ? .on : .off
         flipItem.state = flipped ? .on : .off
+        showAnglesItem.state = defaults.bool(forKey: Key.showAngles) ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         func mark(_ m: NSMenu, _ v: Double) { for i in m.items { i.state = (i.representedObject as? Double) == v ? .on : .off } }
         mark(tiltMenu, tilt.config.threshold)
@@ -283,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var symbol = "face.dashed"
         var line1 = "No face in view"
         var line2: String?
+        var barText = ""
         if !hasAccess {
             (symbol, line1) = ("video.slash", "No camera access")
         } else if paused {
@@ -298,8 +304,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let n = turnReading?.relative {
                 line2 = abs(n) < 1 ? "Turn: straight" : "Turn: \(turnSide(n)) \(String(format: "%.1f", abs(n)))°"
             }
+            barText = " tilt " + short(t, tiltSide) + "  turn " + (turnReading?.relative.map { short($0, turnSide) } ?? "–")
         }
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
+        statusItem.button?.imagePosition = .imageLeft
+        statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        statusItem.button?.title = defaults.bool(forKey: Key.showAngles) ? barText : ""
         tiltStateItem.title = line1
         turnStateItem.title = line2 ?? ""
         turnStateItem.isHidden = line2 == nil
@@ -312,6 +322,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             clearNotice()
         }
         refreshCamera()
+        refreshUI(nil, nil)
+    }
+
+    /// "R4°", "L2°", or "0°" for the menu bar.
+    private func short(_ value: Double, _ side: (Double) -> String) -> String {
+        let degrees = Int(abs(value).rounded())
+        return degrees == 0 ? "0°" : "\(side(value) == "right" ? "R" : "L")\(degrees)°"
+    }
+
+    @objc private func toggleShowAngles() {
+        defaults.set(!defaults.bool(forKey: Key.showAngles), forKey: Key.showAngles)
         refreshUI(nil, nil)
     }
 
