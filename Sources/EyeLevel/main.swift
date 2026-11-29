@@ -11,7 +11,29 @@ private enum Key {
     static let flip = "flipDirection"
     static let paused = "paused"
     static let showAngles = "showAngles"
+    static let checkInterval = "checkInterval"
     static let legacyBaseline = "baseline"
+}
+
+/// How the camera is being used right now.
+private enum Phase {
+    /// No access, paused or screen locked.
+    case off
+    /// Burst mode, between checks: camera closed.
+    case waiting
+    /// Burst mode, a short check is running.
+    case burst
+    /// Burst mode, a check found the head off: camera stays on until it is straight again.
+    case following
+    /// Camera always on ("Check every → Live", or while saving the straight position).
+    case live
+}
+
+/// Readings gathered during one short check.
+private struct Burst {
+    var firstFrame: Date?
+    var tilts: [Double] = []
+    var turns: [Double] = []
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -42,6 +64,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let tiltMenu = NSMenu()
     private let turnMenu = NSMenu()
     private let delayMenu = NSMenu()
+    private let intervalMenu = NSMenu()
+
+    private var phase = Phase.off
+    private var burst: Burst?
+    private var burstTimer: Timer?
+    private var burstTimeout: Timer?
+    private var straightSince: Date?
+    private var followingSince: Date?
+    /// The warning outlived following and stays up while the camera is closed,
+    /// until a check finds the head straight.
+    private var stickyWarning = false
+    /// Last readings shown, kept so the menu bar keeps them between checks.
+    private var lastTilt: TiltReading?
+    private var lastTurn: TiltReading?
+
+    /// Frames right after the camera opens are dark while exposure settles.
+    private let warmUp: TimeInterval = 0.8
+    /// How long a check reads the face after warming up.
+    private let collectFor: TimeInterval = 1.2
+    /// Straight this long while following, then the camera closes again.
+    private let straightToClose: TimeInterval = 2
+    /// Still warned after this long: close the camera anyway, so the pill doesn't stay on
+    /// all day for someone who sits turned.
+    private let followAtMost: TimeInterval = 15
+
+    /// Seconds between checks; 0 keeps the camera on all the time.
+    private var checkInterval: Double { defaults.double(forKey: Key.checkInterval) }
 
     private var hasAccess = false
     private var suspended = false          // screen locked or asleep
@@ -62,7 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Version 0.1 calibrated tilt automatically; now "straight" is the real
         // straight unless the user chooses their own position.
         defaults.removeObject(forKey: Key.legacyBaseline)
-        defaults.register(defaults: [Key.showAngles: true, Key.tiltThreshold: 6.0, Key.turnThreshold: 5.0, Key.delay: 3.0])
+        defaults.register(defaults: [Key.showAngles: true, Key.tiltThreshold: 6.0, Key.turnThreshold: 5.0, Key.delay: 3.0,
+                                      Key.checkInterval: 60.0])
         tilt.config.threshold = defaults.double(forKey: Key.tiltThreshold)
         turn.config.threshold = defaults.double(forKey: Key.turnThreshold)
         tilt.config.delay = defaults.double(forKey: Key.delay)
@@ -99,10 +149,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let t = angles.turn { calibration!.turn.append(t) }
             return
         }
+        switch phase {
+        case .off, .waiting: return          // a late frame after the camera closed
+        case .burst: collect(angles); return
+        case .following, .live: break
+        }
         let now = Date()
         let tiltReading = tilt.update(rawAngle: angles.tilt, at: now)
         let turnReading = turn.update(rawAngle: angles.turn, at: now)
-        record(tiltReading, turnReading, at: now)
+        record(tiltReading, turnReading, at: now, maxElapsed: 1)
 
         var problems: [String] = []
         if tiltReading.warning, let rel = tiltReading.relative {
@@ -115,15 +170,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fix = turnReading.warning && !tiltReading.warning ? "face the screen" : "straighten up"
             banner.show("Head " + problems.joined(separator: " and ") + " — " + fix,
                         symbol: "exclamationmark.triangle.fill")
-        } else if !noticeShowing {
+        } else if !noticeShowing && !stickyWarning {
             banner.hide()
         }
+        lastTilt = tiltReading
+        lastTurn = turnReading
         refreshUI(tiltReading, turnReading)
+        if phase == .following { closeWhenStraight(tiltReading, turnReading, at: now) }
     }
 
-    /// Adds the time since the last frame to today's counts (only while a face is seen).
-    private func record(_ t: TiltReading, _ n: TiltReading, at now: Date) {
-        let elapsed = lastSample.map { min(now.timeIntervalSince($0), 1) } ?? 0
+    // MARK: Short checks
+
+    /// Opens the camera for a couple of seconds to read the head.
+    private func startBurst() {
+        burstTimer?.invalidate()
+        burstTimer = nil
+        guard hasAccess, !paused, !suspended, calibration == nil else { return }
+        phase = .burst
+        burst = Burst()
+        tilt.reset()
+        turn.reset()
+        wasWarning = stickyWarning   // the same warning isn't counted twice
+        camera.start()
+        // No frames at all (camera busy or broken): give up on this check.
+        burstTimeout?.invalidate()
+        burstTimeout = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+            self?.finishBurst()
+        }
+    }
+
+    private func collect(_ angles: FaceAngles) {
+        guard var b = burst else { return }
+        let now = Date()
+        let first = b.firstFrame ?? now
+        b.firstFrame = first
+        let age = now.timeIntervalSince(first)
+        if age >= warmUp {
+            if let t = angles.tilt { b.tilts.append(t) }
+            if let t = angles.turn { b.turns.append(t) }
+        }
+        burst = b
+        if age >= warmUp + collectFor { finishBurst() }
+    }
+
+    /// Takes the middle reading of the check. If the head is off, the camera stays on so
+    /// the usual warning can follow; otherwise it closes until the next check.
+    private func finishBurst() {
+        burstTimeout?.invalidate()
+        burstTimeout = nil
+        guard phase == .burst, let b = burst else { return }
+        burst = nil
+        let now = Date()
+        let tiltRel = calibrationBaseline(b.tilts, minimum: 2).map { $0 - tilt.baseline }
+        let turnRel = calibrationBaseline(b.turns, minimum: 2).map { $0 - turn.baseline }
+        let t = TiltReading(relative: tiltRel, warning: false)
+        let n = TiltReading(relative: turnRel, warning: false)
+        // One check stands for the time since the previous one.
+        record(t, n, at: now, maxElapsed: checkInterval * 1.5)
+        lastTilt = t
+        lastTurn = n
+        refreshUI(t, n)
+
+        let off = tiltRel.map { abs($0) >= tilt.config.threshold } == true
+            || turnRel.map { abs($0) >= turn.config.threshold } == true
+        if off {
+            phase = .following
+            followingSince = now
+            straightSince = nil
+            lastSample = now
+        } else {
+            closeUntilNextCheck(warning: false)
+        }
+    }
+
+    private func closeWhenStraight(_ t: TiltReading, _ n: TiltReading, at now: Date) {
+        if let since = followingSince, now.timeIntervalSince(since) >= followAtMost {
+            closeUntilNextCheck(warning: t.warning || n.warning)
+            return
+        }
+        func fine(_ r: TiltReading, _ limit: Double) -> Bool {
+            !r.warning && (r.relative.map { abs($0) < limit } ?? true)   // no face counts as done
+        }
+        guard fine(t, tilt.config.threshold), fine(n, turn.config.threshold) else {
+            straightSince = nil
+            return
+        }
+        let since = straightSince ?? now
+        straightSince = since
+        if now.timeIntervalSince(since) >= straightToClose { closeUntilNextCheck(warning: false) }
+    }
+
+    /// `warning`: keep the warning banner up while the camera is closed.
+    private func closeUntilNextCheck(warning: Bool) {
+        phase = .waiting
+        straightSince = nil
+        followingSince = nil
+        camera.stop()
+        tilt.reset()
+        turn.reset()
+        wasWarning = false
+        stickyWarning = warning
+        if !warning && !noticeShowing { banner.hide() }
+        burstTimer?.invalidate()
+        burstTimer = Timer.scheduledTimer(withTimeInterval: max(checkInterval, 5), repeats: false) { [weak self] _ in
+            self?.startBurst()
+        }
+    }
+
+    /// Adds the time since the last reading to today's counts (only while a face is seen).
+    private func record(_ t: TiltReading, _ n: TiltReading, at now: Date, maxElapsed: TimeInterval) {
+        let elapsed = lastSample.map { min(now.timeIntervalSince($0), maxElapsed) } ?? 0
         lastSample = now
         let warning = t.warning || n.warning
         if warning && !wasWarning { stats.recordWarning() }
@@ -164,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tilt.reset()
         turn.reset()
         calibration = ([], [])
+        refreshCamera()
         notice("Sit straight and face the screen…", symbol: "scope", tint: .systemBlue, seconds: nil)
         refreshUI(nil, nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in self?.finishCalibration() }
@@ -184,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             notice("Couldn't see your face — try again", symbol: "face.dashed", tint: .systemRed, seconds: 5)
         }
+        refreshCamera()
         refreshUI(nil, nil)
     }
 
@@ -208,9 +366,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Camera on/off
 
     private func refreshCamera() {
+        burstTimer?.invalidate()
+        burstTimer = nil
+        burstTimeout?.invalidate()
+        burstTimeout = nil
+        burst = nil
+        straightSince = nil
+        followingSince = nil
+        stickyWarning = false
         if hasAccess && !paused && !suspended {
-            camera.start()
+            if calibration != nil || checkInterval == 0 {
+                phase = .live
+                camera.start()
+            } else {
+                startBurst()   // check right away, then on the interval
+            }
         } else {
+            phase = .off
+            lastTilt = nil
+            lastTurn = nil
             camera.stop()
             tilt.reset()
             turn.reset()
@@ -301,6 +475,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(submenu("Warn when turned more than", turnMenu))
         choices(delayMenu, [1, 3, 5, 10], { "\(Int($0)) s" }, #selector(pickDelay(_:)))
         menu.addItem(submenu("Warn after", delayMenu))
+        choices(intervalMenu, [0, 30, 60, 120, 300], intervalLabel, #selector(pickInterval(_:)))
+        menu.addItem(submenu("Check every", intervalMenu))
 
         flipItem.target = self
         menu.addItem(flipItem)
@@ -333,9 +509,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mark(tiltMenu, tilt.config.threshold)
         mark(turnMenu, turn.config.threshold)
         mark(delayMenu, tilt.config.delay)
+        mark(intervalMenu, checkInterval)
     }
 
+    /// Nil readings mean "redraw": the last readings are shown again.
     private func refreshUI(_ tiltReading: TiltReading?, _ turnReading: TiltReading?) {
+        let tiltReading = tiltReading ?? lastTilt
+        let turnReading = turnReading ?? lastTurn
         var symbol = "face.dashed"
         var line1 = "No face in view"
         var line2: String?
@@ -444,6 +624,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tilt.config.delay = v
         turn.config.delay = v
         defaults.set(v, forKey: Key.delay)
+    }
+
+    private func intervalLabel(_ seconds: Double) -> String {
+        switch seconds {
+        case 0: return "Live (camera always on)"
+        case ..<60: return "\(Int(seconds)) s"
+        default: return "\(Int(seconds / 60)) min"
+        }
+    }
+
+    @objc private func pickInterval(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? Double else { return }
+        defaults.set(v, forKey: Key.checkInterval)
+        refreshCamera()
+        refreshUI(nil, nil)
     }
 
     @objc private func toggleLogin() {

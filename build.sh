@@ -11,6 +11,8 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - --identifier app.pagecare.eyelevel "$APP"
 if [ "${1:-}" = "--install" ]; then
   pkill -x EyeLevel 2>/dev/null || true
+  # `open` fails (-600) while the old copy is still quitting.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x EyeLevel >/dev/null || break; sleep 0.5; done
   mkdir -p "$HOME/Applications"
   rm -rf "$HOME/Applications/EyeLevel.app"
   cp -R "$APP" "$HOME/Applications/"

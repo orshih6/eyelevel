@@ -5,8 +5,18 @@ banner above every app when it stays off. It catches two things: **tilt**, a lea
 shoulder, and **turn**, the head pointing to one side while your eyes still look at the screen.
 It's meant to break the habit of working with your head crooked.
 
-- The built-in camera is read about 4 times a second. Apple's Vision framework finds the
-  eyes and the nose. Frames stay in memory and are never saved or sent anywhere.
+- **Short checks, not a camera that's always on.** Once a minute the built-in camera opens
+  for about 2 seconds (most of it waiting for exposure to settle) and reads the head 4 times a
+  second; the middle reading counts. macOS shows its green camera pill only during that check,
+  and the app uses almost no power in between. Apple's Vision framework finds the eyes and
+  the nose. Frames stay in memory and are never saved or sent anywhere.
+- **If a check finds the head off,** the camera stays on so the warning can appear and clear
+  as usual, and closes again 2 s after you're straight. If you're still warned after 15 s it
+  closes anyway and the warning stays up until a later check finds you straight, so the pill
+  doesn't stay on for someone who sits turned.
+- **Check every** in the menu: 30 s, 1 min (default), 2 min, 5 min, or **Live**, which keeps
+  the camera on all the time (the green pill stays, about 25% of one core while running).
+  "Use my position as straight…" always opens the camera for its 3.5 s.
 - **Tilt** is the angle of the line between the eyes.
 - **Turn** is how far the nose sits beside the midpoint of the eyes, measured along the eye
   line so leaning doesn't change it, and converted to approximate degrees. Vision's own yaw
@@ -15,14 +25,15 @@ It's meant to break the habit of working with your head crooked.
 - **No calibration needed.** Straight is the real straight: eyes level, nose pointing at the
   camera. It doesn't learn from how you usually sit, because that would learn the habit.
   If the laptop sits off to your side, use "Straight means → Use my position as straight…".
-- A warning appears after the problem lasts the set delay (3 s by default) at more than the
+- A warning appears (after a check found the problem) once it lasts the set delay (3 s by default) at more than the
   set angle (tilt 6°, turn 5° by default). It clears once you're back within 1.5° under that
   angle.
 - The camera stops while paused, while the screen is locked and while the Mac sleeps.
 
 ## 3D head
 
-- **Menu bar:** a small real 3D head (SceneKit, rendered offscreen) moves live with you,
+- **Menu bar:** a small real 3D head (SceneKit, rendered offscreen) shows the last check
+  (and moves live while the camera is on),
   like your reflection, and turns orange during a warning. At 22 px small angles are hard to
   see, so the little head moves twice as far as your real head. The numbers next to it are real.
   It's redrawn only when it moves half a degree or more.

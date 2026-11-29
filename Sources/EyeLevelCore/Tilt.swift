@@ -43,6 +43,11 @@ public struct TiltReading: Equatable {
     /// Smoothed tilt relative to the calibrated baseline; nil while no face is seen.
     public var relative: Double?
     public var warning: Bool
+
+    public init(relative: Double?, warning: Bool) {
+        self.relative = relative
+        self.warning = warning
+    }
 }
 
 /// Turns raw per-frame eye angles into "show the warning or not".
