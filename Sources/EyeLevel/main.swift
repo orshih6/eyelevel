@@ -228,6 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    private let degreeChoices: [Double] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15]
+
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
@@ -248,9 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         straightMenu.addItem(calibrateItem)
         menu.addItem(submenu("Straight means", straightMenu))
 
-        choices(tiltMenu, [4, 6, 8, 10], { "\(Int($0))°" }, #selector(pickTilt(_:)))
+        choices(tiltMenu, degreeChoices, { "\(Int($0))°" }, #selector(pickTilt(_:)))
         menu.addItem(submenu("Warn when tilted more than", tiltMenu))
-        choices(turnMenu, [4, 5, 7, 10], { "\(Int($0))°" }, #selector(pickTurn(_:)))
+        choices(turnMenu, degreeChoices, { "\(Int($0))°" }, #selector(pickTurn(_:)))
         menu.addItem(submenu("Warn when turned more than", turnMenu))
         choices(delayMenu, [1, 3, 5, 10], { "\(Int($0)) s" }, #selector(pickDelay(_:)))
         menu.addItem(submenu("Warn after", delayMenu))
