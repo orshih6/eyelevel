@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "EyeLevel",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     targets: [
         .target(name: "EyeLevelCore"),
         .executableTarget(name: "EyeLevel", dependencies: ["EyeLevelCore"]),

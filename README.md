@@ -20,6 +20,20 @@ It's meant to break the habit of working with your head crooked.
   angle.
 - The camera stops while paused, while the screen is locked and while the Mac sleeps.
 
+## Progress
+
+- **Menu:** today's score, for example "Today: 82% straight · 14 warnings", and your most
+  common habit ("Mostly tilted right").
+- **Show progress…** (⌘S in the menu) opens a window with:
+  - today's score next to yesterday's
+  - a bar per day for the last 7 or 30 days
+  - the chosen day hour by hour, so you can see when it gets worse
+  - where the time went: straight, tilted left/right, turned left/right, and warnings
+- Only numbers are kept: seconds per hour in `~/Library/Application Support/EyeLevel/stats.json`,
+  for a year. It's written every minute and when the app quits. Time counts only while a
+  face is in view, and "off" means past the warning angle, whether or not the warning had
+  shown yet. A day needs at least a minute at the laptop to get a score.
+
 ## Build
 
 ```sh

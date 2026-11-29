@@ -22,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let tilt = TiltTracker()
     /// Head turned to the side.
     private let turn = TiltTracker()
+    private let stats = StatsStore()
+    private lazy var progressWindow = ProgressWindow(store: stats)
+    private let todayItem = NSMenuItem(title: "Today: —", action: nil, keyEquivalent: "")
+    private let mostlyItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var lastSample: Date?
+    private var wasWarning = false
     private var statusItem: NSStatusItem!
     private let tiltStateItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let turnStateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -64,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         buildMenu()
         watchScreenLock()
+        saveOnSignal()
+        if CommandLine.arguments.contains("--progress") {
+            DispatchQueue.main.async { self.showProgress() }
+        }
         camera.onAngles = { [weak self] angles in DispatchQueue.main.async { self?.handle(angles) } }
 
         EyeCamera.requestAccess { [weak self] ok in
@@ -90,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let now = Date()
         let tiltReading = tilt.update(rawAngle: angles.tilt, at: now)
         let turnReading = turn.update(rawAngle: angles.turn, at: now)
+        record(tiltReading, turnReading, at: now)
 
         var problems: [String] = []
         if tiltReading.warning, let rel = tiltReading.relative {
@@ -106,6 +117,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             banner.hide()
         }
         refreshUI(tiltReading, turnReading)
+    }
+
+    /// Adds the time since the last frame to today's counts (only while a face is seen).
+    private func record(_ t: TiltReading, _ n: TiltReading, at now: Date) {
+        let elapsed = lastSample.map { min(now.timeIntervalSince($0), 1) } ?? 0
+        lastSample = now
+        let warning = t.warning || n.warning
+        if warning && !wasWarning { stats.recordWarning() }
+        wasWarning = warning
+        guard let tiltRel = t.relative else { return }
+        func side(_ rel: Double, _ limit: Double, _ name: (Double) -> String) -> Side? {
+            abs(rel) >= limit ? (name(rel) == "right" ? .right : .left) : nil
+        }
+        stats.record(seconds: elapsed,
+                     tilt: side(tiltRel, tilt.config.threshold, tiltSide),
+                     turn: n.relative.flatMap { side($0, turn.config.threshold, turnSide) })
     }
 
     private var flipped: Bool { defaults.bool(forKey: Key.flip) }
@@ -185,6 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             camera.stop()
             tilt.reset()
             turn.reset()
+            lastSample = nil
+            wasWarning = false
+            stats.save()
             if !noticeShowing { banner.hide() }
         }
     }
@@ -241,6 +271,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(tiltStateItem)
         menu.addItem(turnStateItem)
         menu.addItem(.separator())
+        todayItem.isEnabled = false
+        mostlyItem.isEnabled = false
+        menu.addItem(todayItem)
+        menu.addItem(mostlyItem)
+        let progress = NSMenuItem(title: "Show progress…", action: #selector(showProgress), keyEquivalent: "s")
+        progress.target = self
+        menu.addItem(progress)
+        menu.addItem(.separator())
         pauseItem.target = self
         menu.addItem(pauseItem)
         menu.addItem(.separator())
@@ -273,6 +311,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         pauseItem.title = paused ? "Resume" : "Pause"
+        let today = stats.today
+        if let p = today.percentStraight {
+            todayItem.title = "Today: \(Int(p.rounded()))% straight · \(today.totals.warnings) warning\(today.totals.warnings == 1 ? "" : "s")"
+        } else {
+            todayItem.title = "Today: not enough time yet"
+        }
+        mostlyItem.title = today.mostly.map { "Mostly \($0)" } ?? ""
+        mostlyItem.isHidden = today.mostly == nil
         realStraightItem.state = calibrated ? .off : .on
         calibrateItem.state = calibrated ? .on : .off
         flipItem.state = flipped ? .on : .off
@@ -329,6 +375,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func short(_ value: Double, _ side: (Double) -> String) -> String {
         let degrees = Int(abs(value).rounded())
         return degrees == 0 ? "0°" : "\(side(value) == "right" ? "R" : "L")\(degrees)°"
+    }
+
+    private var signalSources: [DispatchSourceSignal] = []
+
+    /// A reinstall or logout ends the app with SIGTERM, which skips
+    /// applicationWillTerminate; save the last minute of counts first.
+    private func saveOnSignal() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                self?.stats.save()
+                exit(0)
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+
+    @objc private func showProgress() {
+        progressWindow.show()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stats.save()
     }
 
     @objc private func toggleShowAngles() {
