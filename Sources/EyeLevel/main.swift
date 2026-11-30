@@ -88,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Still warned after this long: close the camera anyway, so the pill doesn't stay on
     /// all day for someone who sits turned.
     private let followAtMost: TimeInterval = 15
+    /// Seconds until the next check while a warning is kept up with the camera closed.
+    private let stickyRecheck: TimeInterval = 10
 
     /// Seconds between checks; 0 keeps the camera on all the time.
     private var checkInterval: Double { defaults.double(forKey: Key.checkInterval) }
@@ -272,7 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stickyWarning = warning
         if !warning && !noticeShowing { banner.hide() }
         burstTimer?.invalidate()
-        burstTimer = Timer.scheduledTimer(withTimeInterval: max(checkInterval, 5), repeats: false) { [weak self] _ in
+        // A kept-up warning is re-checked soon, so it clears shortly after the head is
+        // straight again instead of staying stale for a whole interval.
+        let wait = warning ? min(max(checkInterval, 5), stickyRecheck) : max(checkInterval, 5)
+        burstTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             self?.startBurst()
         }
     }
