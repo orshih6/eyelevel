@@ -7,6 +7,8 @@ import EyeLevelCore
 struct PanelView: View {
     @ObservedObject var model: AppModel
     let head: HeadScene
+    /// A still picture in place of the live head (for `--snapshots`).
+    var headImage: NSImage?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -48,7 +50,13 @@ struct PanelView: View {
 
     private var headCard: some View {
         ZStack(alignment: .bottom) {
-            HeadSceneView(head: head)
+            Group {
+                if let headImage {
+                    Image(nsImage: headImage).resizable().scaledToFit()
+                } else {
+                    HeadSceneView(head: head)
+                }
+            }
                 .frame(height: 176)
                 .opacity(model.status.hasReading ? 1 : 0.45)
                 .saturation(model.status.hasReading ? 1 : 0)

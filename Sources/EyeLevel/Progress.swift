@@ -8,13 +8,21 @@ final class StatsStore: ObservableObject {
     @Published private(set) var book = StatsBook()
     private var pending = StatsBook()
     private var dirty = false
-    private let url: URL
+    private let url: URL?
+
+    /// Fixed numbers, never read from or written to disk (for `--snapshots`).
+    init(sample: StatsBook) {
+        url = nil
+        book = sample
+        pending = sample
+    }
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("EyeLevel", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("stats.json")
+        let url = dir.appendingPathComponent("stats.json")
+        self.url = url
         if let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(StatsBook.self, from: data) {
             pending = saved
             book = saved
@@ -42,7 +50,7 @@ final class StatsStore: ObservableObject {
 
     func save() {
         publish()
-        guard dirty else { return }
+        guard dirty, let url else { return }
         pending.prune(before: Date())
         if let data = try? JSONEncoder().encode(pending) {
             try? data.write(to: url, options: .atomic)
@@ -223,12 +231,12 @@ struct ProgressView: View {
                 Text("Nothing recorded on this day.").foregroundStyle(.secondary).frame(height: 60)
             } else {
                 Chart(hours) { h in
-                    BarMark(x: .value("Hour", h.hour), y: .value("% straight", h.percent), width: .ratio(0.8))
+                    BarMark(x: .value("Hour", h.hour), y: .value("% straight", h.percent), width: .fixed(14))
                         .foregroundStyle((h.percent >= 80 ? Color.green : h.percent >= 60 ? Color.yellow : Color.orange).gradient)
                         .cornerRadius(3)
                 }
                 .chartXScale(domain: -0.5...23.5)
-                .chartXAxis { AxisMarks(values: Array(stride(from: 0, through: 23, by: 3))) { value in AxisValueLabel { Text("\(value.as(Int.self) ?? 0):00") } } }
+                .chartXAxis { AxisMarks(values: Array(stride(from: 3, through: 21, by: 3))) { value in AxisValueLabel(anchor: .top) { Text("\(value.as(Int.self) ?? 0):00") } } }
                 .chartYScale(domain: 0...100)
                 .chartYAxis { AxisMarks(values: [0, 50, 100]) { value in AxisGridLine(); AxisValueLabel { Text("\(value.as(Int.self) ?? 0)%") } } }
                 .frame(height: 150)

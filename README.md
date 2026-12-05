@@ -1,5 +1,9 @@
 # EyeLevel
 
+**[orshih6.github.io/eyelevel](https://orshih6.github.io/eyelevel/)** · [Download for Mac](https://github.com/orshih6/eyelevel/releases/latest/download/EyeLevel.zip)
+
+<p align="center"><img src="docs/assets/panel-straight.png" width="300" alt="The EyeLevel panel"></p>
+
 A macOS menu-bar app that checks whether your head is straight and shows a small silent
 banner above every app when it stays off. It catches two things: **tilt**, a lean toward a
 shoulder, and **turn**, the head pointing to one side while your eyes still look at the screen.
@@ -83,7 +87,8 @@ swift scripts/make-icon.swift   # redraws Resources/AppIcon.icns
 .build/debug/EyeLevel --snapshots /tmp/shots   # every window as PNG (light + dark), sample data
 ```
 
-Other launch flags: `--welcome` (show the welcome window again), `--panel`, `--settings`, `--progress`.
+The project page is `docs/index.html` (GitHub Pages, served from `docs/`); its screenshots
+come from `--snapshots` (made-up sample data). Other launch flags: `--welcome` (show the welcome window again), `--panel`, `--settings`, `--progress`.
 
 The app is ad-hoc signed, so macOS may ask for camera access again after a rebuild.
 
