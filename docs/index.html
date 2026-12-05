@@ -26,8 +26,8 @@
     --card: #ffffff;
     --line: rgba(15, 31, 77, 0.09);
     --radius: 20px;
-    --shadow: 0 1px 2px rgba(15,31,77,.06), 0 8px 24px rgba(15,31,77,.08);
-    --shadow-lg: 0 2px 6px rgba(15,31,77,.08), 0 30px 80px rgba(15,31,77,.22);
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 18px rgba(0,0,0,.06);
+    --shadow-lg: 0 2px 6px rgba(0,0,0,.08), 0 24px 60px rgba(0,0,0,.18);
     --max: 1120px;
   }
   * { box-sizing: border-box; }
@@ -45,7 +45,6 @@
   .wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
   h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; letter-spacing: -0.025em; line-height: 1.1; margin: 0; }
   h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; }
-  .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--teal); margin-bottom: 14px; }
   .lead { font-size: 19px; color: var(--ink-2); max-width: 620px; }
   section { padding: 110px 0; }
   .center { text-align: center; }
@@ -62,8 +61,8 @@
   .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 999px; font-weight: 600; font-size: 15px; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease, background .15s; border: 0; cursor: pointer; }
   .btn:hover { transform: translateY(-1px); }
   .btn svg { width: 18px; height: 18px; }
-  .btn-primary { background: var(--navy); color: #fff; box-shadow: 0 6px 20px rgba(15,31,77,.28); }
-  .btn-primary:hover { background: var(--navy-2); box-shadow: 0 10px 28px rgba(15,31,77,.32); }
+  .btn-primary { background: var(--navy); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 6px 16px rgba(0,0,0,.14); }
+  .btn-primary:hover { background: var(--navy-2); box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 10px 22px rgba(0,0,0,.16); }
   .btn-ghost { background: rgba(15,31,77,.06); color: var(--ink); }
   .btn-ghost:hover { background: rgba(15,31,77,.1); }
   .btn-sm { padding: 8px 15px; font-size: 13px; }
@@ -84,10 +83,7 @@
   /* Desktop mock */
   .desk {
     position: relative; aspect-ratio: 1.12; border-radius: 22px; overflow: hidden;
-    background:
-      radial-gradient(120% 90% at 15% 10%, #4fa3c7 0%, transparent 55%),
-      radial-gradient(90% 80% at 90% 90%, #2fd38a55 0%, transparent 60%),
-      linear-gradient(160deg, #1d4e8f 0%, #0f1f4d 70%);
+    background: linear-gradient(160deg, #3b86b4 0%, #1d4e8f 35%, #0f1f4d 75%, #0d3b4f 100%);
     box-shadow: var(--shadow-lg);
   }
   .menubar { white-space: nowrap; z-index: 6; position: absolute; top: 0; left: 0; right: 0; height: 30px; background: rgba(10, 20, 50, .35); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 0 14px; color: #fff; font-size: 12.5px; font-weight: 500; }
@@ -102,7 +98,7 @@
   .window { position: absolute; left: 7%; top: 21%; width: 38%; height: 52%; border-radius: 12px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.12); }
   .window::before { content: ""; position: absolute; top: 12px; left: 12px; width: 44px; height: 10px; background: radial-gradient(circle at 5px 5px, #ff5f57 4.5px, transparent 5px), radial-gradient(circle at 21px 5px, #febc2e 4.5px, transparent 5px), radial-gradient(circle at 37px 5px, #28c840 4.5px, transparent 5px); }
   .window i { position: absolute; left: 14px; right: 30%; height: 7px; border-radius: 4px; background: rgba(255,255,255,.14); }
-  .banner-pill { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 7px 16px 7px 7px; border-radius: 999px; background: rgba(30,30,32,.82); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,159,10,.5); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+  .banner-pill { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 7px 16px 7px 7px; border-radius: 999px; background: rgba(30,30,32,.82); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,159,10,.5); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
   .banner-pill .dot { width: 26px; height: 26px; border-radius: 50%; background: var(--orange); display: grid; place-items: center; }
   .banner-pill .dot svg { width: 14px; height: 14px; }
   .desk .banner-pill { z-index: 5; left: 38%; animation: banner 7s ease-in-out infinite; }
@@ -117,11 +113,12 @@
   /* Steps */
   .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 56px; }
   .step { background: var(--card); border-radius: var(--radius); padding: 30px; box-shadow: var(--shadow); position: relative; }
-  .step .num { position: absolute; top: 26px; right: 28px; font-size: 13px; font-weight: 700; color: var(--ink-3); }
-  .step h3 { font-size: 21px; margin: 18px 0 8px; }
+  .step h3 { font-size: 20px; margin: 0 0 12px; }
+  .ih { display: flex; align-items: center; gap: 12px; }
+  .ih .tile { flex: none; }
   .step p { margin: 0; color: var(--ink-2); }
-  .tile { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; color: #fff; }
-  .tile svg { width: 24px; height: 24px; }
+  .tile { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: #fff; }
+  .tile svg { width: 21px; height: 21px; }
   .t-green { background: linear-gradient(160deg, #4cd98f, #22b06a); }
   .t-teal { background: linear-gradient(160deg, #4cc9e0, #1295b3); }
   .t-orange { background: linear-gradient(160deg, #ffb340, #f2830c); }
@@ -133,8 +130,8 @@
   @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } }
 
   /* Demo */
-  .demo { background: var(--card); border-radius: 28px; box-shadow: var(--shadow); padding: 44px; margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 44px; align-items: center; position: relative; overflow: hidden; }
-  .stage { position: relative; aspect-ratio: 1.15; border-radius: 20px; background: linear-gradient(180deg, #f1f6fb, #e9f0f7); display: grid; place-items: center; overflow: hidden; transition: background .3s; }
+  .demo { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 44px; align-items: center; position: relative; overflow: hidden; }
+  .stage { position: relative; aspect-ratio: 1.15; border-radius: 24px; box-shadow: var(--shadow); background: linear-gradient(180deg, #f1f6fb, #e9f0f7); display: grid; place-items: center; overflow: hidden; transition: background .3s; }
   .stage.warn { background: linear-gradient(180deg, #fff4e3, #fdebd2); }
   .stage .banner-pill { top: 16px; opacity: 0; transition: opacity .3s, transform .3s; transform: translate(-50%, -8px); font-size: 12px; }
   .stage.warn .banner-pill.show { opacity: 1; transform: translate(-50%, 0); }
@@ -154,15 +151,15 @@
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,.08); box-shadow: 0 2px 6px rgba(0,0,0,.2); cursor: grab; }
   input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,.08); box-shadow: 0 2px 6px rgba(0,0,0,.2); cursor: grab; }
   .note { font-size: 13px; color: var(--ink-3); }
-  @media (max-width: 860px) { .demo { grid-template-columns: 1fr; padding: 24px; } }
+  @media (max-width: 860px) { .demo { grid-template-columns: 1fr; } }
 
   /* Features */
   .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 56px; }
   .feature { background: var(--card); border-radius: 18px; padding: 24px; box-shadow: var(--shadow); }
-  .feature h3 { font-size: 16.5px; margin: 16px 0 6px; letter-spacing: -0.01em; }
+  .feature h3 { font-size: 16.5px; margin: 0 0 10px; letter-spacing: -0.01em; }
   .feature p { margin: 0; font-size: 14.5px; color: var(--ink-2); }
-  .feature .tile { width: 40px; height: 40px; border-radius: 10px; }
-  .feature .tile svg { width: 21px; height: 21px; }
+  .feature .tile { width: 32px; height: 32px; border-radius: 8px; }
+  .feature .tile svg { width: 18px; height: 18px; }
   @media (max-width: 960px) { .features { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 560px) { .features { grid-template-columns: 1fr; } }
 
@@ -187,10 +184,9 @@
 
   /* Privacy */
   .privacy { background: linear-gradient(160deg, var(--navy) 0%, #0b3a5e 100%); color: #fff; border-radius: 36px; margin: 0 16px; padding: 96px 0; position: relative; overflow: hidden; }
-  .privacy .eyebrow { color: var(--green); }
   .privacy .lead { color: rgba(255,255,255,.82); }
   .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 48px; position: relative; z-index: 1; }
-  .pcard { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 26px; }
+  .pcard { border-top: 1px solid rgba(255,255,255,.18); padding: 26px 8px 0 0; }
   .pcard svg { width: 26px; height: 26px; color: var(--green); }
   .pcard h3 { font-size: 18px; margin: 14px 0 6px; }
   .pcard p { margin: 0; color: rgba(255,255,255,.8); font-size: 15px; }
@@ -275,7 +271,6 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow">For your Mac's menu bar</div>
       <h1>Keep your head <span class="level">level</span>.</h1>
       <p class="lead">EyeLevel takes a two-second look through your camera once a minute. When your head stays tilted toward a shoulder or turned to one side, a quiet banner tells you. Sit straight and it goes away.</p>
       <div class="cta">
@@ -310,13 +305,12 @@
 
 <section id="how">
   <div class="wrap center">
-    <div class="eyebrow reveal">How it works</div>
     <h2 class="reveal">A glance, a nudge, and back to work.</h2>
     <p class="lead reveal" style="margin-top:16px">Most of us don't notice our head drifting while we read or type. EyeLevel notices for you, and only says something when it lasts.</p>
     <div class="steps" style="text-align:left">
-      <div class="step reveal"><span class="num">01</span><div class="tile t-green"><svg><use href="#i-camera"/></svg></div><h3>It takes a quick look</h3><p>Once a minute the camera opens for about two seconds. Apple's Vision framework finds your eyes and nose, then the camera closes again.</p></div>
-      <div class="step reveal"><span class="num">02</span><div class="tile t-teal"><svg><use href="#i-level"/></svg></div><h3>It measures two angles</h3><p><b>Tilt</b> is the slope of the line between your eyes. <b>Turn</b> is how far your nose sits beside their middle. No calibration is needed.</p></div>
-      <div class="step reveal"><span class="num">03</span><div class="tile t-orange"><svg><use href="#i-bell"/></svg></div><h3>It nudges, quietly</h3><p>Past your limit (6° tilt, 5° turn by default) for 3 seconds, a small banner appears above every app. Straighten up and it disappears.</p></div>
+      <div class="step reveal"><h3 class="ih"><span class="tile t-green"><svg><use href="#i-camera"/></svg></span>It takes a quick look</h3><p>Once a minute the camera opens for about two seconds. Apple's Vision framework finds your eyes and nose, then the camera closes again.</p></div>
+      <div class="step reveal"><h3 class="ih"><span class="tile t-teal"><svg><use href="#i-level"/></svg></span>It measures two angles</h3><p><b>Tilt</b> is the slope of the line between your eyes. <b>Turn</b> is how far your nose sits beside their middle. No calibration is needed.</p></div>
+      <div class="step reveal"><h3 class="ih"><span class="tile t-orange"><svg><use href="#i-bell"/></svg></span>It nudges, quietly</h3><p>Past your limit (6° tilt, 5° turn by default) for 3 seconds, a small banner appears above every app. Straighten up and it disappears.</p></div>
     </div>
   </div>
 </section>
@@ -352,7 +346,6 @@
         <div class="chip"><span class="c"></span><span id="dchip">Looking straight</span></div>
       </div>
       <div class="controls">
-        <div class="eyebrow">Try it</div>
         <h3>Move the head.</h3>
         <p>Drag the sliders and watch what EyeLevel would do. The green part of each bar is "straight". In the app the banner waits 3 seconds; here it's instant.</p>
         <div class="ctl"><label>Tilt <span id="vt">0°</span></label><input type="range" id="st" min="-15" max="15" value="0" step="0.5" aria-label="Tilt"></div>
@@ -366,24 +359,22 @@
 
 <section id="features" style="padding-top:20px">
   <div class="wrap center">
-    <div class="eyebrow reveal">Features</div>
     <h2 class="reveal">Small app. Thought through.</h2>
     <div class="features" style="text-align:left">
-      <div class="feature reveal"><div class="tile t-teal"><svg><use href="#i-level"/></svg></div><h3>Tilt and turn</h3><p>Catches the lean toward a shoulder and the head pointed at a second screen.</p></div>
-      <div class="feature reveal"><div class="tile t-indigo"><svg><use href="#i-cube"/></svg></div><h3>A live 3D head</h3><p>Your reflection in the menu bar and the panel, with a green outline of where straight is.</p></div>
-      <div class="feature reveal"><div class="tile t-blue"><svg><use href="#i-updown"/></svg></div><h3>Up and down, too</h3><p>The head nods with you and shows "Up 8°" or "Down 8°", for information only.</p></div>
-      <div class="feature reveal"><div class="tile t-green"><svg><use href="#i-chart"/></svg></div><h3>Daily score</h3><p>Percent of the day straight, your main habit, a week at a glance, and your worst hour.</p></div>
-      <div class="feature reveal"><div class="tile t-purple"><svg><use href="#i-scope"/></svg></div><h3>Your own straight</h3><p>Camera off to the side? Sit straight for three seconds and save that as straight.</p></div>
-      <div class="feature reveal"><div class="tile t-orange"><svg><use href="#i-timer"/></svg></div><h3>Your pace</h3><p>Check every 30 s, 1, 2 or 5 minutes, or keep the camera on in Live mode.</p></div>
-      <div class="feature reveal"><div class="tile t-gray"><svg><use href="#i-moon"/></svg></div><h3>Stays out of the way</h3><p>Pauses while the screen is locked or the Mac sleeps. One click to pause.</p></div>
-      <div class="feature reveal"><div class="tile t-pink"><svg><use href="#i-power"/></svg></div><h3>Starts with your Mac</h3><p>Open at login, a welcome screen on first run, and a proper Settings window.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-teal"><svg><use href="#i-level"/></svg></span>Tilt and turn</h3><p>Catches the lean toward a shoulder and the head pointed at a second screen.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-indigo"><svg><use href="#i-cube"/></svg></span>A live 3D head</h3><p>Your reflection in the menu bar and the panel, with a green outline of where straight is.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-blue"><svg><use href="#i-updown"/></svg></span>Up and down, too</h3><p>The head nods with you and shows "Up 8°" or "Down 8°", for information only.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-green"><svg><use href="#i-chart"/></svg></span>Daily score</h3><p>Percent of the day straight, your main habit, a week at a glance, and your worst hour.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-purple"><svg><use href="#i-scope"/></svg></span>Your own straight</h3><p>Camera off to the side? Sit straight for three seconds and save that as straight.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-orange"><svg><use href="#i-timer"/></svg></span>Your pace</h3><p>Check every 30 s, 1, 2 or 5 minutes, or keep the camera on in Live mode.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-gray"><svg><use href="#i-moon"/></svg></span>Stays out of the way</h3><p>Pauses while the screen is locked or the Mac sleeps. One click to pause.</p></div>
+      <div class="feature reveal"><h3 class="ih"><span class="tile t-pink"><svg><use href="#i-power"/></svg></span>Starts with your Mac</h3><p>Open at login, a welcome screen on first run, and a proper Settings window.</p></div>
     </div>
   </div>
 </section>
 
 <section id="screens" style="padding-top:20px">
   <div class="wrap center">
-    <div class="eyebrow reveal">A look inside</div>
     <h2 class="reveal">Feels at home on macOS.</h2>
     <div class="seg" role="group" aria-label="Appearance">
       <button id="b-light" class="on" type="button">Light</button>
@@ -400,7 +391,6 @@
 
 <section id="privacy" class="privacy">
   <div class="wrap">
-    <div class="eyebrow reveal">Privacy</div>
     <h2 class="reveal">Your camera. Your Mac. Nothing else.</h2>
     <p class="lead reveal" style="margin-top:16px">A posture app should never need your face in the cloud. EyeLevel has no account, no server and no analytics.</p>
     <div class="pgrid">
@@ -414,7 +404,6 @@
 <section id="install">
   <div class="wrap">
     <div class="center">
-      <div class="eyebrow reveal">Install</div>
       <h2 class="reveal">Up and running in a minute.</h2>
     </div>
     <div class="install">
