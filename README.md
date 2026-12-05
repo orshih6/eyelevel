@@ -5,6 +5,20 @@ banner above every app when it stays off. It catches two things: **tilt**, a lea
 shoulder, and **turn**, the head pointing to one side while your eyes still look at the screen.
 It's meant to break the habit of working with your head crooked.
 
+## Using it
+
+- **First launch** opens a welcome window that explains what the camera is used for, then
+  asks for camera access (and, if you leave the box ticked, adds EyeLevel to login items).
+- **Click the head in the menu bar** for the panel: a live 3D head with a status chip
+  ("Looking straight", "Tilted right"…), a tilt and a turn meter with the green zone where it
+  counts as straight, today's score ring with warnings and your habit, the last 7 days, and
+  buttons for your own straight position, Progress, Pause and Settings. The line under the
+  name says when the next check is ("Next check in 0:42").
+- **Right-click the head** for a short menu: Pause, Show Progress, Settings, Quit.
+- **Settings** (gear in the panel): *General* (open at login, angles in the menu bar, how
+  often to check, pause), *Detection* (tilt and turn limits as sliders, warn-after delay,
+  what straight means, swap left/right), *About*.
+
 - **Short checks, not a camera that's always on.** Once a minute the built-in camera opens
   for about 2 seconds (most of it waiting for exposure to settle) and reads the head 4 times a
   second; the middle reading counts. macOS shows its green camera pill only during that check,
@@ -37,14 +51,14 @@ It's meant to break the habit of working with your head crooked.
   like your reflection, and turns orange during a warning. At 22 px small angles are hard to
   see, so the little head moves twice as far as your real head. The numbers next to it are real.
   It's redrawn only when it moves half a degree or more.
-- **Top of the menu:** a bigger live 3D head with shoulders, at real angles. Behind it is a
+- **Top of the panel:** a bigger live 3D head with shoulders, at real angles. Behind it is a
   green "straight" head, so a green edge shows where straight would be.
 
 ## Progress
 
-- **Menu:** today's score, for example "Today: 82% straight · 14 warnings", and your most
-  common habit ("Mostly tilted right").
-- **Show progress…** (⌘S in the menu) opens a window with:
+- **Panel:** today's score as a ring, warnings, your most common habit ("Mostly tilted
+  right") and a bar per day for the last week. Click it for the full window.
+- **Progress** opens a window with:
   - today's score next to yesterday's
   - a bar per day for the last 7 or 30 days
   - the chosen day hour by hour, so you can see when it gets worse
@@ -60,15 +74,20 @@ It's meant to break the habit of working with your head crooked.
 ./build.sh            # build/EyeLevel.app
 ./build.sh --install  # copy to ~/Applications and start it
 swift test            # tilt logic tests
+swift scripts/make-icon.swift   # redraws Resources/AppIcon.icns
+.build/debug/EyeLevel --snapshots /tmp/shots   # every window as PNG (light + dark), sample data
 ```
+
+Other launch flags: `--welcome` (show the welcome window again), `--panel`, `--settings`, `--progress`.
 
 The app is ad-hoc signed, so macOS may ask for camera access again after a rebuild.
 
-The menu bar shows live tilt and turn next to the icon (e.g. `tilt R3°  turn L1°`; switch off with "Show angles in menu bar"). Menu: live tilt and turn, Pause, Straight means (real straight or your own position), tilt and turn angles, delay, "Swap left / right" (if the banner says the
-wrong side), Open at login.
+The menu bar shows live tilt and turn next to the icon (e.g. `tilt R3°  turn L1°`; switch off in Settings → General).
 
 Code: `Sources/EyeLevelCore/Tilt.swift` holds the angle, smoothing and warning rules (with tests),
-`Camera.swift` does capture and Vision, `Banner.swift` is the overlay, and `main.swift` has the menu and settings.
+`Camera.swift` does capture and Vision, `Banner.swift` is the overlay, `main.swift` runs the
+checks and feeds `Model.swift`, which the SwiftUI panel (`Panel.swift`), `Settings.swift`,
+`Onboarding.swift` and `Progress.swift` show. `Snapshots.swift` is the `--snapshots` dev aid.
 
 ## License
 

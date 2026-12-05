@@ -1,19 +1,6 @@
 import AppKit
-import ServiceManagement
+import SwiftUI
 import EyeLevelCore
-
-private enum Key {
-    static let tiltBaseline = "tiltBaseline"
-    static let turnBaseline = "turnBaseline"
-    static let tiltThreshold = "threshold"
-    static let turnThreshold = "turnThreshold"
-    static let delay = "delay"
-    static let flip = "flipDirection"
-    static let paused = "paused"
-    static let showAngles = "showAngles"
-    static let checkInterval = "checkInterval"
-    static let legacyBaseline = "baseline"
-}
 
 /// How the camera is being used right now.
 private enum Phase {
@@ -36,7 +23,7 @@ private struct Burst {
     var turns: [Double] = []
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let defaults = UserDefaults.standard
     private let camera = EyeCamera()
     private let banner = Banner()
@@ -46,25 +33,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let turn = TiltTracker()
     private let stats = StatsStore()
     private lazy var progressWindow = ProgressWindow(store: stats)
-    private let todayItem = NSMenuItem(title: "Today: —", action: nil, keyEquivalent: "")
-    private let mostlyItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var lastSample: Date?
     private let menuBarHead = MenuBarHead()
-    private let headView = MenuHeadView()
+    /// The big head in the panel, with a green "straight" ghost behind it.
+    private let panelHead = HeadScene(ghost: true, body: true)
+    private let model = AppModel()
+    private lazy var settingsWindow = SettingsWindow(model: model)
+    private let onboarding = OnboardingWindow()
+    private let popover = NSPopover()
     private var wasWarning = false
     private var statusItem: NSStatusItem!
-    private let tiltStateItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
-    private let turnStateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "p")
-    private let realStraightItem = NSMenuItem(title: "Use real straight", action: #selector(useRealStraight), keyEquivalent: "")
-    private let calibrateItem = NSMenuItem(title: "Use my position as straight…", action: #selector(calibrate), keyEquivalent: "")
-    private let flipItem = NSMenuItem(title: "Swap left / right", action: #selector(toggleFlip), keyEquivalent: "")
-    private let showAnglesItem = NSMenuItem(title: "Show angles in menu bar", action: #selector(toggleShowAngles), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Open at login", action: #selector(toggleLogin), keyEquivalent: "")
-    private let tiltMenu = NSMenu()
-    private let turnMenu = NSMenu()
-    private let delayMenu = NSMenu()
-    private let intervalMenu = NSMenu()
+    /// Settings last applied, to tell what a defaults change touched.
+    private var appliedInterval: Double?
 
     private var phase = Phase.off
     private var burst: Burst?
@@ -95,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var checkInterval: Double { defaults.double(forKey: Key.checkInterval) }
 
     private var hasAccess = false
+    /// The camera question was answered (until then the panel says "Starting…").
+    private var accessKnown = false
     private var suspended = false          // screen locked or asleep
     private var calibration: (tilt: [Double], turn: [Double])?
     private var noticeShowing = false
@@ -122,17 +104,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tilt.baseline = defaults.double(forKey: Key.tiltBaseline)
         turn.baseline = defaults.double(forKey: Key.turnBaseline)
 
-        buildMenu()
+        appliedInterval = checkInterval
+        buildStatusItem()
+        wireModel()
         watchScreenLock()
         saveOnSignal()
-        if CommandLine.arguments.contains("--progress") {
-            DispatchQueue.main.async { self.showProgress() }
+        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged),
+                                               name: UserDefaults.didChangeNotification, object: nil)
+        let args = CommandLine.arguments
+        if args.contains("--progress") { DispatchQueue.main.async { self.showProgress() } }
+        if args.contains("--settings") { DispatchQueue.main.async { self.settingsWindow.show() } }
+        if args.contains("--panel") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.togglePopover() }
         }
         camera.onAngles = { [weak self] angles in DispatchQueue.main.async { self?.handle(angles) } }
 
+        if !defaults.bool(forKey: Key.onboarded) || args.contains("--welcome") {
+            onboarding.show { [weak self] in
+                self?.defaults.set(true, forKey: Key.onboarded)
+                self?.startCamera()
+                if let self, !self.popover.isShown { self.togglePopover() }
+            }
+        } else {
+            startCamera()
+        }
+    }
+
+    private func startCamera() {
         EyeCamera.requestAccess { [weak self] ok in
             guard let self else { return }
             hasAccess = ok
+            accessKnown = true
             refreshCamera()
             if !ok {
                 notice("Camera access is off: System Settings → Privacy → Camera", symbol: "video.slash",
@@ -280,6 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         burstTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             self?.startBurst()
         }
+        model.nextCheck = Date().addingTimeInterval(wait)
+        refreshUI(nil, nil)
     }
 
     /// Adds the time since the last reading to today's counts (only while a face is seen).
@@ -424,97 +428,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshUI(nil, nil)
     }
 
-    // MARK: Menu
+    // MARK: Menu bar and panel
 
-    private func choices(_ menu: NSMenu, _ values: [Double], _ label: (Double) -> String, _ action: Selector) {
-        for v in values {
-            let item = NSMenuItem(title: label(v), action: action, keyEquivalent: "")
-            item.target = self
-            item.representedObject = v
-            menu.addItem(item)
-        }
-    }
-
-    private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.submenu = menu
-        return item
-    }
-
-    private let degreeChoices: [Double] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15]
-
-    private func buildMenu() {
+    private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu()
-        menu.delegate = self
-        tiltStateItem.isEnabled = false
-        turnStateItem.isEnabled = false
-        let headItem = NSMenuItem()
-        headItem.view = headView
-        menu.addItem(headItem)
-        menu.addItem(tiltStateItem)
-        menu.addItem(turnStateItem)
-        menu.addItem(.separator())
-        todayItem.isEnabled = false
-        mostlyItem.isEnabled = false
-        menu.addItem(todayItem)
-        menu.addItem(mostlyItem)
-        let progress = NSMenuItem(title: "Show progress…", action: #selector(showProgress), keyEquivalent: "s")
-        progress.target = self
-        menu.addItem(progress)
-        menu.addItem(.separator())
-        pauseItem.target = self
-        menu.addItem(pauseItem)
-        menu.addItem(.separator())
-
-        let straightMenu = NSMenu()
-        realStraightItem.target = self
-        calibrateItem.target = self
-        straightMenu.addItem(realStraightItem)
-        straightMenu.addItem(calibrateItem)
-        menu.addItem(submenu("Straight means", straightMenu))
-
-        choices(tiltMenu, degreeChoices, { "\(Int($0))°" }, #selector(pickTilt(_:)))
-        menu.addItem(submenu("Warn when tilted more than", tiltMenu))
-        choices(turnMenu, degreeChoices, { "\(Int($0))°" }, #selector(pickTurn(_:)))
-        menu.addItem(submenu("Warn when turned more than", turnMenu))
-        choices(delayMenu, [1, 3, 5, 10], { "\(Int($0)) s" }, #selector(pickDelay(_:)))
-        menu.addItem(submenu("Warn after", delayMenu))
-        choices(intervalMenu, [0, 30, 60, 120, 300], intervalLabel, #selector(pickInterval(_:)))
-        menu.addItem(submenu("Check every", intervalMenu))
-
-        flipItem.target = self
-        menu.addItem(flipItem)
-        showAnglesItem.target = self
-        menu.addItem(showAnglesItem)
-        loginItem.target = self
-        menu.addItem(loginItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit EyeLevel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusItemClicked)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        let host = NSHostingController(rootView: PanelView(model: model, head: panelHead))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
         refreshUI(nil, nil)
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        pauseItem.title = paused ? "Resume" : "Pause"
-        let today = stats.today
-        if let p = today.percentStraight {
-            todayItem.title = "Today: \(Int(p.rounded()))% straight · \(today.totals.warnings) warning\(today.totals.warnings == 1 ? "" : "s")"
+    private func wireModel() {
+        model.togglePause = { [weak self] in self?.togglePause() }
+        model.calibrate = { [weak self] in self?.popover.performClose(nil); self?.calibrate() }
+        model.useRealStraight = { [weak self] in self?.useRealStraight() }
+        model.showProgress = { [weak self] in self?.popover.performClose(nil); self?.showProgress() }
+        model.showSettings = { [weak self] in self?.popover.performClose(nil); self?.settingsWindow.show() }
+        model.quit = { NSApp.terminate(nil) }
+    }
+
+    @objc private func statusItemClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showContextMenu()
         } else {
-            todayItem.title = "Today: not enough time yet"
+            togglePopover()
         }
-        mostlyItem.title = today.mostly.map { "Mostly \($0)" } ?? ""
-        mostlyItem.isHidden = today.mostly == nil
-        realStraightItem.state = calibrated ? .off : .on
-        calibrateItem.state = calibrated ? .on : .off
-        flipItem.state = flipped ? .on : .off
-        showAnglesItem.state = defaults.bool(forKey: Key.showAngles) ? .on : .off
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        func mark(_ m: NSMenu, _ v: Double) { for i in m.items { i.state = (i.representedObject as? Double) == v ? .on : .off } }
-        mark(tiltMenu, tilt.config.threshold)
-        mark(turnMenu, turn.config.threshold)
-        mark(delayMenu, tilt.config.delay)
-        mark(intervalMenu, checkInterval)
+    }
+
+    private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            refreshStats()
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    /// Right-click: the few things people reach for without opening the panel.
+    private func showContextMenu() {
+        let menu = NSMenu()
+        func add(_ title: String, _ symbol: String, _ action: Selector, _ key: String = "") {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = self
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+        add(paused ? "Resume" : "Pause", paused ? "play.fill" : "pause.fill", #selector(togglePause), "p")
+        add("Show Progress…", "chart.bar.xaxis", #selector(showProgress), "s")
+        add("Settings…", "gearshape", #selector(openSettings), ",")
+        menu.addItem(.separator())
+        add("Quit EyeLevel", "power", #selector(quit), "q")
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func openSettings() { settingsWindow.show() }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    /// Today and the last 7 days, for the panel.
+    private func refreshStats() {
+        stats.publish()
+        model.today = stats.today
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        model.week = (0..<7).reversed().compactMap { back in
+            guard let d = cal.date(byAdding: .day, value: -back, to: today) else { return nil }
+            return (d, stats.book.summary(of: StatsBook.dayKey(d)).percentStraight)
+        }
+    }
+
+    /// Settings changed (in the Settings window, or anywhere else).
+    @objc private func defaultsChanged() {
+        DispatchQueue.main.async { [self] in
+            tilt.config.threshold = defaults.double(forKey: Key.tiltThreshold)
+            turn.config.threshold = defaults.double(forKey: Key.turnThreshold)
+            tilt.config.delay = defaults.double(forKey: Key.delay)
+            turn.config.delay = tilt.config.delay
+            if appliedInterval != checkInterval {
+                appliedInterval = checkInterval
+                refreshCamera()
+            }
+            refreshUI(nil, nil)
+        }
     }
 
     /// Nil readings mean "redraw": the last readings are shown again.
@@ -522,44 +526,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tiltReading = tiltReading ?? lastTilt
         let turnReading = turnReading ?? lastTurn
         var symbol = "face.dashed"
-        var line1 = "No face in view"
-        var line2: String?
         var barText = ""
+        var status = Status.noFace
+        var tiltRight: Double?
+        var turnRight: Double?
         if !hasAccess {
-            (symbol, line1) = ("video.slash", "No camera access")
+            (symbol, status) = accessKnown ? ("video.slash", .noAccess) : ("hourglass", .starting)
         } else if paused {
-            (symbol, line1) = ("pause.circle", "Paused")
+            (symbol, status) = ("pause.circle", .paused)
         } else if suspended {
-            (symbol, line1) = ("moon.zzz", "Screen locked — camera off")
+            (symbol, status) = ("moon.zzz", .locked)
         } else if calibration != nil {
-            (symbol, line1) = ("scope", "Saving your straight position…")
+            (symbol, status) = ("scope", .calibrating)
         } else if let t = tiltReading?.relative {
             let warning = tiltReading!.warning || turnReading?.warning == true
-            symbol = warning ? "exclamationmark.triangle.fill" : "face.smiling"
-            line1 = abs(t) < 1 ? "Tilt: straight" : "Tilt: \(tiltSide(t)) \(String(format: "%.1f", abs(t)))°"
-            if let n = turnReading?.relative {
-                line2 = abs(n) < 1 ? "Turn: straight" : "Turn: \(turnSide(n)) \(String(format: "%.1f", abs(n)))°"
-            }
-            barText = " tilt " + short(t, tiltSide) + "  turn " + (turnReading?.relative.map { short($0, turnSide) } ?? "–")
             // Signed in the user's terms: right is positive.
-            let tiltRight = tiltSide(t) == "right" ? abs(t) : -abs(t)
-            let turnRight = turnReading?.relative.map { turnSide($0) == "right" ? abs($0) : -abs($0) } ?? 0
-            headView.set(tilt: tiltRight, turn: turnRight, warning: warning)
+            let tr = tiltSide(t) == "right" ? abs(t) : -abs(t)
+            let nr = turnReading?.relative.map { turnSide($0) == "right" ? abs($0) : -abs($0) } ?? 0
+            tiltRight = tr
+            turnRight = turnReading?.relative == nil ? nil : nr
+            let past = abs(tr) >= tilt.config.threshold || abs(nr) >= turn.config.threshold
+            status = warning || stickyWarning ? .warning : past ? .drifting : .straight
+            barText = " tilt " + short(t, tiltSide) + "  turn " + (turnReading?.relative.map { short($0, turnSide) } ?? "–")
+            panelHead.set(tilt: tr, turn: nr, color: Self.headColor(status))
             if let menuBarHead, let button = statusItem.button {
                 let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                button.image = menuBarHead.image(tilt: tiltRight, turn: turnRight, warning: warning, dark: dark)
+                button.image = menuBarHead.image(tilt: tr, turn: nr, warning: status == .warning, dark: dark)
                 symbol = ""
             }
         }
         if !symbol.isEmpty {
-            statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
+            panelHead.set(tilt: 0, turn: 0, color: NSColor(white: 0.75, alpha: 1))
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
+            image?.isTemplate = true
+            statusItem.button?.image = image
         }
         statusItem.button?.imagePosition = .imageLeft
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         statusItem.button?.title = defaults.bool(forKey: Key.showAngles) ? barText : ""
-        tiltStateItem.title = line1
-        turnStateItem.title = line2 ?? ""
-        turnStateItem.isHidden = line2 == nil
+        statusItem.button?.toolTip = "EyeLevel — " + model.headline
+
+        if model.status != status { model.status = status }
+        model.tilt = tiltRight
+        model.turn = turnRight
+        model.tiltLimit = tilt.config.threshold
+        model.turnLimit = turn.config.threshold
+        model.calibrated = calibrated
+        model.liveMode = checkInterval == 0
+        let on = [.burst, .following, .live].contains(phase)
+        if model.cameraOn != on { model.cameraOn = on }
+        if phase != .waiting { model.nextCheck = nil }
+        if popover.isShown { refreshStats() }
+    }
+
+    private static func headColor(_ status: Status) -> NSColor {
+        switch status {
+        case .warning: return .systemOrange
+        case .drifting: return NSColor(red: 0.96, green: 0.80, blue: 0.45, alpha: 1)
+        default: return NSColor(red: 0.93, green: 0.80, blue: 0.68, alpha: 1)
+        }
     }
 
     @objc private func togglePause() {
@@ -602,66 +627,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         stats.save()
     }
-
-    @objc private func toggleShowAngles() {
-        defaults.set(!defaults.bool(forKey: Key.showAngles), forKey: Key.showAngles)
-        refreshUI(nil, nil)
-    }
-
-    @objc private func toggleFlip() {
-        defaults.set(!flipped, forKey: Key.flip)
-    }
-
-    @objc private func pickTilt(_ sender: NSMenuItem) {
-        guard let v = sender.representedObject as? Double else { return }
-        tilt.config.threshold = v
-        defaults.set(v, forKey: Key.tiltThreshold)
-    }
-
-    @objc private func pickTurn(_ sender: NSMenuItem) {
-        guard let v = sender.representedObject as? Double else { return }
-        turn.config.threshold = v
-        defaults.set(v, forKey: Key.turnThreshold)
-    }
-
-    @objc private func pickDelay(_ sender: NSMenuItem) {
-        guard let v = sender.representedObject as? Double else { return }
-        tilt.config.delay = v
-        turn.config.delay = v
-        defaults.set(v, forKey: Key.delay)
-    }
-
-    private func intervalLabel(_ seconds: Double) -> String {
-        switch seconds {
-        case 0: return "Live (camera always on)"
-        case ..<60: return "\(Int(seconds)) s"
-        default: return "\(Int(seconds / 60)) min"
-        }
-    }
-
-    @objc private func pickInterval(_ sender: NSMenuItem) {
-        guard let v = sender.representedObject as? Double else { return }
-        defaults.set(v, forKey: Key.checkInterval)
-        refreshCamera()
-        refreshUI(nil, nil)
-    }
-
-    @objc private func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            notice("Couldn't change login item: \(error.localizedDescription)", symbol: "xmark.octagon",
-                   tint: .systemRed, seconds: 5)
-        }
-    }
 }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
+if let i = CommandLine.arguments.firstIndex(of: "--snapshots"), i + 1 < CommandLine.arguments.count {
+    Snapshots.run(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    exit(0)
+}
 app.run()

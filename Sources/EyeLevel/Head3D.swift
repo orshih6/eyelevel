@@ -176,35 +176,3 @@ final class MenuBarHead {
         return image
     }
 }
-
-/// The big live head shown at the top of the menu.
-final class MenuHeadView: NSView {
-    private let head = HeadScene(ghost: true, body: true)
-    private let sceneView: SCNView
-    private let caption = NSTextField(labelWithString: "")
-
-    init() {
-        sceneView = SCNView(frame: NSRect(x: 0, y: 26, width: 260, height: 200))
-        super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 232))
-        sceneView.scene = head.scene
-        sceneView.pointOfView = head.pointOfView
-        sceneView.backgroundColor = .clear
-        sceneView.antialiasingMode = .multisampling4X
-        sceneView.isPlaying = true
-        sceneView.allowsCameraControl = false
-        addSubview(sceneView)
-        caption.frame = NSRect(x: 0, y: 6, width: 260, height: 16)
-        caption.alignment = .center
-        caption.font = .systemFont(ofSize: 11)
-        caption.textColor = .secondaryLabelColor
-        caption.stringValue = "Green edge = where straight would be"
-        addSubview(caption)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func set(tilt: Double, turn: Double, warning: Bool) {
-        head.set(tilt: tilt, turn: turn,
-                 color: warning ? .systemOrange : NSColor(red: 0.93, green: 0.80, blue: 0.68, alpha: 1))
-    }
-}
