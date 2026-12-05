@@ -77,11 +77,13 @@ final class HeadScene {
 
     var pointOfView: SCNNode { camera }
 
-    func set(tilt: Double, turn: Double, color: NSColor) {
+    /// `pitch`: nod, positive = head up.
+    func set(tilt: Double, turn: Double, pitch: Double = 0, color: NSColor) {
         // Mirror view: leaning right moves the top of the head to the screen's right
-        // (negative z rotation); turning right moves the nose to the screen's right.
+        // (negative z rotation); turning right moves the nose to the screen's right;
+        // looking down brings the top of the head towards the viewer (positive x).
         let r = Double.pi / 180
-        pivot.eulerAngles = SCNVector3(0, CGFloat(turn * r), CGFloat(-tilt * r))
+        pivot.eulerAngles = SCNVector3(CGFloat(-pitch * r), CGFloat(turn * r), CGFloat(-tilt * r))
         for m in skin { m.diffuse.contents = color }
     }
 

@@ -21,6 +21,7 @@ private struct Burst {
     var firstFrame: Date?
     var tilts: [Double] = []
     var turns: [Double] = []
+    var pitches: [Double] = []
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
@@ -31,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let tilt = TiltTracker()
     /// Head turned to the side.
     private let turn = TiltTracker()
+    /// Head up/down: smoothed and shown on the panel's head only. Never warns, never counted.
+    private let nod = TiltTracker(config: TiltConfig(threshold: .infinity))
     private let stats = StatsStore()
     private lazy var progressWindow = ProgressWindow(store: stats)
     private var lastSample: Date?
@@ -58,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Last readings shown, kept so the menu bar keeps them between checks.
     private var lastTilt: TiltReading?
     private var lastTurn: TiltReading?
+    /// Nod relative to straight, positive = head down (Vision's sign).
+    private var lastPitch: Double?
 
     /// Frames right after the camera opens are dark while exposure settles.
     private let warmUp: TimeInterval = 0.8
@@ -78,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The camera question was answered (until then the panel says "Starting…").
     private var accessKnown = false
     private var suspended = false          // screen locked or asleep
-    private var calibration: (tilt: [Double], turn: [Double])?
+    private var calibration: (tilt: [Double], turn: [Double], pitch: [Double])?
     private var noticeShowing = false
     private var noticeTimer: Timer?
 
@@ -103,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         turn.config.delay = tilt.config.delay
         tilt.baseline = defaults.double(forKey: Key.tiltBaseline)
         turn.baseline = defaults.double(forKey: Key.turnBaseline)
+        nod.baseline = defaults.double(forKey: Key.pitchBaseline)
 
         appliedInterval = checkInterval
         buildStatusItem()
@@ -151,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if calibration != nil {
             if let t = angles.tilt { calibration!.tilt.append(t) }
             if let t = angles.turn { calibration!.turn.append(t) }
+            if let p = angles.pitch { calibration!.pitch.append(p) }
             return
         }
         switch phase {
@@ -179,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         lastTilt = tiltReading
         lastTurn = turnReading
+        lastPitch = nod.update(rawAngle: angles.pitch, at: now).relative
         refreshUI(tiltReading, turnReading)
         if phase == .following { closeWhenStraight(tiltReading, turnReading, at: now) }
     }
@@ -194,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         burst = Burst()
         tilt.reset()
         turn.reset()
+        nod.reset()
         wasWarning = stickyWarning   // the same warning isn't counted twice
         camera.start()
         // No frames at all (camera busy or broken): give up on this check.
@@ -212,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if age >= warmUp {
             if let t = angles.tilt { b.tilts.append(t) }
             if let t = angles.turn { b.turns.append(t) }
+            if let p = angles.pitch { b.pitches.append(p) }
         }
         burst = b
         if age >= warmUp + collectFor { finishBurst() }
@@ -233,6 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         record(t, n, at: now, maxElapsed: checkInterval * 1.5)
         lastTilt = t
         lastTurn = n
+        lastPitch = calibrationBaseline(b.pitches, minimum: 2).map { $0 - nod.baseline }
         refreshUI(t, n)
 
         let off = tiltRel.map { abs($0) >= tilt.config.threshold } == true
@@ -272,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         camera.stop()
         tilt.reset()
         turn.reset()
+        nod.reset()
         wasWarning = false
         stickyWarning = warning
         if !warning && !noticeShowing { banner.hide() }
@@ -315,10 +327,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func useRealStraight() {
         defaults.removeObject(forKey: Key.tiltBaseline)
         defaults.removeObject(forKey: Key.turnBaseline)
+        defaults.removeObject(forKey: Key.pitchBaseline)
         tilt.baseline = 0
         turn.baseline = 0
+        nod.baseline = 0
         tilt.reset()
         turn.reset()
+        nod.reset()
         notice("Using real straight: eyes level, facing the screen", symbol: "checkmark.circle.fill",
                tint: .systemGreen, seconds: 2.5)
     }
@@ -328,7 +343,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if paused { paused = false; refreshCamera() }
         tilt.reset()
         turn.reset()
-        calibration = ([], [])
+        nod.reset()
+        calibration = ([], [], [])
         refreshCamera()
         notice("Sit straight and face the screen…", symbol: "scope", tint: .systemBlue, seconds: nil)
         refreshUI(nil, nil)
@@ -345,6 +361,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             turn.baseline = n
             defaults.set(t, forKey: Key.tiltBaseline)
             defaults.set(n, forKey: Key.turnBaseline)
+            // Up/down is saved too when Vision gave it, so the panel's head shows level
+            // in this position; it is never warned on.
+            let p = settled(samples.pitch) ?? 0
+            nod.baseline = p
+            defaults.set(p, forKey: Key.pitchBaseline)
             notice("Saved — this is your straight position", symbol: "checkmark.circle.fill",
                    tint: .systemGreen, seconds: 2)
         } else {
@@ -394,9 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             phase = .off
             lastTilt = nil
             lastTurn = nil
+            lastPitch = nil
             camera.stop()
             tilt.reset()
             turn.reset()
+            nod.reset()
             lastSample = nil
             wasWarning = false
             stats.save()
@@ -530,6 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         var status = Status.noFace
         var tiltRight: Double?
         var turnRight: Double?
+        var pitchUp: Double?
         if !hasAccess {
             (symbol, status) = accessKnown ? ("video.slash", .noAccess) : ("hourglass", .starting)
         } else if paused {
@@ -548,7 +572,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let past = abs(tr) >= tilt.config.threshold || abs(nr) >= turn.config.threshold
             status = warning || stickyWarning ? .warning : past ? .drifting : .straight
             barText = " tilt " + short(t, tiltSide) + "  turn " + (turnReading?.relative.map { short($0, turnSide) } ?? "–")
-            panelHead.set(tilt: tr, turn: nr, color: Self.headColor(status))
+            // Vision: positive = down; the head and the panel use positive = up.
+            let up = lastPitch.map { max(-35, min(35, -$0)) }
+            pitchUp = up
+            panelHead.set(tilt: tr, turn: nr, pitch: up ?? 0, color: Self.headColor(status))
             if let menuBarHead, let button = statusItem.button {
                 let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 button.image = menuBarHead.image(tilt: tr, turn: nr, warning: status == .warning, dark: dark)
@@ -556,7 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         if !symbol.isEmpty {
-            panelHead.set(tilt: 0, turn: 0, color: NSColor(white: 0.75, alpha: 1))
+            panelHead.set(tilt: 0, turn: 0, pitch: 0, color: NSColor(white: 0.75, alpha: 1))
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "EyeLevel")
             image?.isTemplate = true
             statusItem.button?.image = image
@@ -569,6 +596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if model.status != status { model.status = status }
         model.tilt = tiltRight
         model.turn = turnRight
+        model.pitch = pitchUp
         model.tiltLimit = tilt.config.threshold
         model.turnLimit = turn.config.threshold
         model.calibrated = calibrated

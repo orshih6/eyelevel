@@ -53,6 +53,11 @@ It's meant to break the habit of working with your head crooked.
   It's redrawn only when it moves half a degree or more.
 - **Top of the panel:** a bigger live 3D head with shoulders, at real angles. Behind it is a
   green "straight" head, so a green edge shows where straight would be.
+- **Up and down** (nodding) is shown on the panel's head only: it nods with you, and a small
+  badge says "Up 8°", "Down 8°" or "Level". It comes from Vision's face pitch and is for
+  information only: no limit, no warning, not counted in the score, and the menu-bar head
+  doesn't nod. "Use my position as straight…" also saves it, so with a laptop camera below
+  your eyes the head shows level in your own position.
 
 ## Progress
 

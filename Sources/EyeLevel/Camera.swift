@@ -7,6 +7,8 @@ struct FaceAngles {
     var tilt: Double?
     /// Turn to the side (nose beside the eye midpoint), degrees, approximate.
     var turn: Double?
+    /// Nod: Vision's face pitch in degrees, positive = head down. Shown only, never warned on.
+    var pitch: Double?
 }
 
 /// Reads the built-in camera a few times a second and reports the head's angles
@@ -88,18 +90,26 @@ final class EyeCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     private static func angles(in pixels: CVPixelBuffer) -> FaceAngles {
-        let request = VNDetectFaceLandmarksRequest()
+        // Pitch comes from the face-rectangles request (revision 3); the landmarks are
+        // then read for that same face.
+        let rects = VNDetectFaceRectanglesRequest()
+        rects.revision = VNDetectFaceRectanglesRequestRevision3
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
-        guard (try? handler.perform([request])) != nil,
+        guard (try? handler.perform([rects])) != nil,
               // The biggest face is the person at the laptop.
-              let face = request.results?.max(by: { area($0) < area($1) }),
+              let found = rects.results?.max(by: { area($0) < area($1) }) else { return FaceAngles() }
+        let request = VNDetectFaceLandmarksRequest()
+        request.inputFaceObservations = [found]
+        guard (try? handler.perform([request])) != nil,
+              let face = request.results?.first,
               let landmarks = face.landmarks else { return FaceAngles() }
+        let pitch = found.pitch.map { $0.doubleValue * 180 / .pi }
 
         let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         guard let a = center(landmarks.leftPupil, landmarks.leftEye, size),
-              let b = center(landmarks.rightPupil, landmarks.rightEye, size) else { return FaceAngles() }
+              let b = center(landmarks.rightPupil, landmarks.rightEye, size) else { return FaceAngles(pitch: pitch) }
         let turn = center(nil, landmarks.nose, size).flatMap { noseTurnDegrees(eyeA: a, eyeB: b, nose: $0) }
-        return FaceAngles(tilt: eyeLineDegrees(a, b), turn: turn)
+        return FaceAngles(tilt: eyeLineDegrees(a, b), turn: turn, pitch: pitch)
     }
 
     private static func area(_ f: VNFaceObservation) -> CGFloat { f.boundingBox.width * f.boundingBox.height }

@@ -5,6 +5,7 @@ import EyeLevelCore
 enum Key {
     static let tiltBaseline = "tiltBaseline"
     static let turnBaseline = "turnBaseline"
+    static let pitchBaseline = "pitchBaseline"
     static let tiltThreshold = "threshold"
     static let turnThreshold = "turnThreshold"
     static let delay = "delay"
@@ -36,6 +37,8 @@ final class AppModel: ObservableObject {
     /// Signed degrees in the user's terms: positive = right.
     @Published var tilt: Double?
     @Published var turn: Double?
+    /// Nod, degrees, positive = up. Shown on the panel's head only: no limit, no warning.
+    @Published var pitch: Double?
     @Published var tiltLimit: Double = 6
     @Published var turnLimit: Double = 5
     /// When the next short check opens the camera (nil: camera on, or off).

@@ -1,4 +1,6 @@
 import AppKit
+import Metal
+import SceneKit
 import SwiftUI
 import EyeLevelCore
 
@@ -11,6 +13,7 @@ enum Snapshots {
         model.status = .drifting
         model.tilt = 7.4
         model.turn = -1.2
+        model.pitch = -9
         model.calibrated = false
         model.nextCheck = Date().addingTimeInterval(42)
         model.today = StatsBook.summarize(sampleHour(), minimumWatched: 60)
@@ -19,7 +22,7 @@ enum Snapshots {
             (cal.date(byAdding: .day, value: -back, to: Date())!, [72, 64, nil, 81, 88, 77, 83][6 - back])
         }
         let head = HeadScene(ghost: true, body: true)
-        head.set(tilt: 7.4, turn: -1.2, color: .systemOrange)
+        head.set(tilt: 7.4, turn: -1.2, pitch: -9, color: .systemOrange)
         save(PanelView(model: model, head: head), "panel", dir)
         model.status = .straight
         model.tilt = 0.4
@@ -29,6 +32,19 @@ enum Snapshots {
             save(SettingsView(model: model, tab: tab), name, dir)
         }
         save(OnboardingView(finish: {}), "welcome", dir)
+        // The 3D head alone (SceneKit doesn't draw into the window snapshots above).
+        if let device = MTLCreateSystemDefaultDevice() {
+            let renderer = SCNRenderer(device: device, options: nil)
+            renderer.scene = head.scene
+            renderer.pointOfView = head.pointOfView
+            for (name, pitch) in [("head-down", -20.0), ("head-level", 0), ("head-up", 20)] {
+                head.set(tilt: 0, turn: 0, pitch: pitch, color: NSColor(red: 0.93, green: 0.80, blue: 0.68, alpha: 1))
+                let image = renderer.snapshot(atTime: 0, with: CGSize(width: 260, height: 200), antialiasingMode: .multisampling4X)
+                if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                    try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+                }
+            }
+        }
         let store = StatsStore()
         save(ProgressView(store: store).frame(width: 640, height: 900), "progress", dir)
     }

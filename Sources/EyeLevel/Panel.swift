@@ -54,6 +54,11 @@ struct PanelView: View {
                 .saturation(model.status.hasReading ? 1 : 0)
             StatusChip(model: model).padding(.bottom, 10)
         }
+        .overlay(alignment: .topTrailing) {
+            if model.status.hasReading, let p = model.pitch {
+                NodBadge(pitch: p).padding(10)
+            }
+        }
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -133,6 +138,29 @@ private struct CheckLine: View {
         guard let next = model.nextCheck else { return "Waiting" }
         let s = max(0, Int(next.timeIntervalSince(now).rounded()))
         return "Next check in \(s / 60):" + String(format: "%02d", s % 60)
+    }
+}
+
+/// Head up/down, for information only: neutral colours, no limit, no warning.
+private struct NodBadge: View {
+    let pitch: Double
+
+    var body: some View {
+        let level = abs(pitch) < 2
+        HStack(spacing: 4) {
+            Image(systemName: level ? "equal" : pitch > 0 ? "arrow.up" : "arrow.down")
+                .font(.system(size: 9, weight: .bold))
+            Text(level ? "Level" : "\(pitch > 0 ? "Up" : "Down") \(Int(abs(pitch).rounded()))°")
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .help("Head up / down. Shown only: it never warns and isn't counted in your score.")
+        .animation(.snappy, value: Int(pitch.rounded()))
     }
 }
 
